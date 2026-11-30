@@ -856,12 +856,16 @@ export class ClientsService {
       sourceDocumentName?: string | null;
       actorUserId?: number | null;
       fiscalDirection?: DocumentFiscalDirection;
+      allowPurchaseOrderClient?: boolean;
       companyProfile?: CompanyFiscalIdentity | null;
     },
   ): Promise<Client | null> {
     if (!companyId || companyId <= 0) return null;
 
-    if (params.fiscalDirection === DocumentFiscalDirection.RECEIVED) {
+    if (
+      params.fiscalDirection === DocumentFiscalDirection.RECEIVED &&
+      !params.allowPurchaseOrderClient
+    ) {
       return null;
     }
 

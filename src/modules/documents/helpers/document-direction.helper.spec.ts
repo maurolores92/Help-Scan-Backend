@@ -3,6 +3,7 @@ import {
   classifyDocumentFiscalDirection,
   CompanyFiscalIdentity,
   doesPartyMatchCompany,
+  resolveClientPartyForDocument,
 } from './document-direction.helper';
 
 describe('document-direction.helper', () => {
@@ -82,5 +83,34 @@ describe('document-direction.helper', () => {
         taxId: '30-99887766-1',
       }),
     ).toBe(false);
+  });
+
+  it('en Órdenes de Compra recibidas de un cliente vincula al Emisor como Cliente y no al Destinatario proveedor en OC emitidas', () => {
+    const receivedPo = resolveClientPartyForDocument({
+      documentType: 'orden_compra',
+      fiscalDirection: DocumentFiscalDirection.RECEIVED,
+      issuerName: 'Cliente Corporativo S.A.',
+      issuerTaxId: '30-99887766-1',
+      recipientName: 'HelpCopies S.A.',
+      recipientTaxId: '30-71234567-9',
+    });
+
+    expect(receivedPo.shouldLinkClient).toBe(true);
+    expect(receivedPo.targetSide).toBe('issuer');
+    expect(receivedPo.allowPurchaseOrderClient).toBe(true);
+    expect(receivedPo.party?.recipientName).toBe('Cliente Corporativo S.A.');
+    expect(receivedPo.party?.recipientTaxId).toBe('30-99887766-1');
+
+    const emittedPo = resolveClientPartyForDocument({
+      documentType: 'orden_compra',
+      fiscalDirection: DocumentFiscalDirection.EMITTED,
+      issuerName: 'HelpCopies S.A.',
+      issuerTaxId: '30-71234567-9',
+      recipientName: 'Proveedor Insumos SRL',
+      recipientTaxId: '30-55443322-1',
+    });
+
+    expect(emittedPo.shouldLinkClient).toBe(false);
+    expect(emittedPo.targetSide).toBeNull();
   });
 });

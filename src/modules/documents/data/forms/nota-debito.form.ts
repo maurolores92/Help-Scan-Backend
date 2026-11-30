@@ -11,7 +11,7 @@ export const NOTA_DEBITO_FORM_SEED: DefaultDocumentFormSeed = {
     'Comprobante fiscal ARCA para intereses por mora, gastos bancarios, cheques rechazados o cargos adicionales a favor del emisor.',
   icon: 'tabler:file-plus',
   displayOrder: 3,
-  version: 2,
+  version: 3,
   matchAliases: [
     'nota_debito',
     'nota_de_debito',
@@ -24,7 +24,7 @@ export const NOTA_DEBITO_FORM_SEED: DefaultDocumentFormSeed = {
     'nd',
   ],
   aiExtractionGuide:
-    'Extraer datos fiscales ARCA de Nota de Débito: letra (A/B/C/M/E), código ARCA (002,007,012,052,202,207,212), motivo del débito (Intereses por mora, Cheque rechazado, Diferencia de cambio, Gastos de envío), comprobante o cheque origen asociado, CAE/CAI, emisor, receptor e importes debitados.',
+    'Extraer datos fiscales ARCA de Nota de Débito: letra (A/B/C/M/E), código ARCA (002,007,012,052,202,207,212), motivo del débito (Intereses por mora, Cheque rechazado, Diferencia de cambio, Gastos de envío), comprobante o cheque origen asociado, CAE/CAI, emisor, receptor, netos e IVA por alícuota, percepciones IIBB/IVA discriminadas e importes debitados.',
   sectionsSchema: [
     {
       id: 'nd_header',

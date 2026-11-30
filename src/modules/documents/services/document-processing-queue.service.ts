@@ -13,6 +13,8 @@ import { DocumentFormsService } from './document-forms.service';
 import {
   classifyDocumentFiscalDirection,
   CompanyFiscalIdentity,
+  isPurchaseOrderDocument,
+  resolveClientPartyForDocument,
 } from '../helpers/document-direction.helper';
 import {
   extractDiscountInputFromMetadata,
@@ -288,29 +290,6 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
             rawText: extraction.rawText,
           });
 
-      const matchedClient =
-        this.clientsService && resolvedDirection !== DocumentFiscalDirection.RECEIVED
-          ? await this.clientsService
-              .resolveOrCreateClientForDocument(doc.companyId, {
-                recipientName: extraction.recipientName,
-                recipientTaxId: extraction.recipientTaxId,
-                recipientEmail: extraction.recipientEmail,
-                recipientPhone: extraction.recipientPhone,
-                deliveryAddress: extraction.deliveryAddress,
-                responsiblePerson: extraction.responsiblePerson,
-                taxCondition: extraction.taxCondition,
-                paymentTerms: extraction.paymentTerms,
-                issuerTaxId: extraction.issuerTaxId,
-                rawText: extraction.rawText,
-                extractedData: extraction.extractedData,
-                sourceDocumentName: doc.originalName,
-                actorUserId: actorUserId ?? doc.userId ?? null,
-                fiscalDirection: resolvedDirection,
-                companyProfile,
-              })
-              .catch(() => null)
-          : null;
-
       const resolvedForm = this.documentFormsService
         ? await this.documentFormsService
             .resolveFormByDocumentType(doc.companyId, extraction.documentType)
@@ -326,14 +305,45 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
         : { documentLetter: extraction.documentLetter || undefined, customDefaults: {} };
       const effectiveLetter = typeHints.documentLetter ?? extraction.documentLetter ?? null;
 
+      const clientResolution = resolveClientPartyForDocument({
+        documentType: canonicalDocumentType,
+        fiscalDirection: resolvedDirection,
+        issuerName: extraction.issuerName,
+        issuerTaxId: extraction.issuerTaxId,
+        recipientName: extraction.recipientName,
+        recipientTaxId: extraction.recipientTaxId,
+        recipientEmail: extraction.recipientEmail,
+        recipientPhone: extraction.recipientPhone,
+        deliveryAddress: extraction.deliveryAddress,
+        responsiblePerson: extraction.responsiblePerson,
+        taxCondition: extraction.taxCondition,
+        paymentTerms: extraction.paymentTerms,
+        extractedData: extraction.extractedData,
+      });
+
+      const matchedClient =
+        this.clientsService && clientResolution.shouldLinkClient && clientResolution.party
+          ? await this.clientsService
+              .resolveOrCreateClientForDocument(doc.companyId, {
+                ...clientResolution.party,
+                rawText: extraction.rawText,
+                extractedData: extraction.extractedData,
+                sourceDocumentName: doc.originalName,
+                actorUserId: actorUserId ?? doc.userId ?? null,
+                fiscalDirection: resolvedDirection,
+                allowPurchaseOrderClient: clientResolution.allowPurchaseOrderClient,
+                companyProfile,
+              })
+              .catch(() => null)
+          : null;
+
       await doc.update({
         status: nextStatus,
         paymentStatus: defaultPaymentStatus,
         fiscalDirection: resolvedDirection,
-        clientId:
-          resolvedDirection === DocumentFiscalDirection.RECEIVED
-            ? null
-            : matchedClient?.id ?? doc.clientId ?? null,
+        clientId: clientResolution.shouldLinkClient
+          ? matchedClient?.id ?? doc.clientId ?? null
+          : null,
         duplicateOfDocumentId: fiscalEval.duplicateOfDocumentId,
         validationWarnings: fiscalEval.validationWarnings,
         documentType: canonicalDocumentType,
@@ -343,8 +353,14 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
         dueDate: extraction.dueDate,
         issuerName: extraction.issuerName,
         issuerTaxId: extraction.issuerTaxId,
-        recipientName: extraction.recipientName || matchedClient?.name || null,
-        recipientTaxId: extraction.recipientTaxId || matchedClient?.taxId || null,
+        recipientName:
+          extraction.recipientName ||
+          (clientResolution.targetSide === 'recipient' ? matchedClient?.name : null) ||
+          null,
+        recipientTaxId:
+          extraction.recipientTaxId ||
+          (clientResolution.targetSide === 'recipient' ? matchedClient?.taxId : null) ||
+          null,
         recipientPhone: extraction.recipientPhone,
         recipientEmail: extraction.recipientEmail,
         deliveryAddress: extraction.deliveryAddress,
@@ -385,6 +401,13 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
           extraction.extractedData,
           extraction.documentType,
         );
+        if (isPurchaseOrderDocument(canonicalDocumentType) && !extractedFormData.orderScope) {
+          if (resolvedDirection === DocumentFiscalDirection.RECEIVED) {
+            extractedFormData.orderScope = 'OC Recibida de Cliente (Pedido de Venta)';
+          } else if (resolvedDirection === DocumentFiscalDirection.EMITTED) {
+            extractedFormData.orderScope = 'OC Emitida a Proveedor (Compra)';
+          }
+        }
         await this.documentFormsService
           .upsertFormRecord({
             companyId: doc.companyId,

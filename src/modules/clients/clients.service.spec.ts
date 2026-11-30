@@ -370,9 +370,10 @@ describe('ClientsService', () => {
   it('evita crear o vincular a la propia empresa como Cliente en comprobantes recibidos o coincidentes', async () => {
     const clientModel = {
       findOne: jest.fn(),
+      findAll: jest.fn().mockResolvedValue([]),
       create: jest.fn(),
     };
-    const { service } = buildService({ clientModel });
+    const { service, documentModel } = buildService({ clientModel });
 
     const skippedByDirection = await service.resolveOrCreateClientForDocument(2, {
       recipientName: 'Mi Empresa S.A.',
@@ -392,5 +393,28 @@ describe('ClientsService', () => {
     });
     expect(skippedByIdentityMatch).toBeNull();
     expect(clientModel.create).not.toHaveBeenCalled();
+
+    // En OC recibida de un cliente (allowPurchaseOrderClient=true), sí permite crear/vincular al cliente comprador
+    clientModel.findOne.mockResolvedValueOnce(null).mockResolvedValueOnce(null);
+    clientModel.create.mockResolvedValueOnce({
+      id: 88,
+      name: 'Cliente Comprador OC S.A.',
+      taxId: '30-99887766-1',
+      isActive: true,
+    });
+    documentModel.findAll.mockResolvedValueOnce([]);
+    const linkedFromReceivedPo = await service.resolveOrCreateClientForDocument(2, {
+      recipientName: 'Cliente Comprador OC S.A.',
+      recipientTaxId: '30-99887766-1',
+      fiscalDirection: DocumentFiscalDirection.RECEIVED,
+      allowPurchaseOrderClient: true,
+      companyProfile: {
+        id: 2,
+        name: 'Mi Empresa S.A.',
+        taxId: '30-71234567-9',
+      },
+    });
+    expect(linkedFromReceivedPo?.id).toBe(88);
+    expect(clientModel.create).toHaveBeenCalledTimes(1);
   });
 });

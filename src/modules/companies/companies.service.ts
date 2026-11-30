@@ -13,7 +13,10 @@ import { CreateCompanyDto } from './dto/create-company.dto';
 import { UpdateCompanyDto } from './dto/update-company.dto';
 import { UpdateMyCompanyProfileDto } from './dto/update-my-company-profile.dto';
 import { QueryCompanyDto } from './dto/query-company.dto';
-import { classifyDocumentFiscalDirection } from '../documents/helpers/document-direction.helper';
+import {
+  classifyDocumentFiscalDirection,
+  isPurchaseOrderDocument,
+} from '../documents/helpers/document-direction.helper';
 import { DocumentFiscalDirection } from '../documents/document.model';
 import { Users, UserStatus } from '../users/users.model';
 import { Role } from '../role/role.model';
@@ -608,6 +611,7 @@ export class CompaniesService {
       where: { companyId },
       attributes: [
         'id',
+        'documentType',
         'issuerName',
         'issuerTaxId',
         'recipientName',
@@ -634,12 +638,15 @@ export class CompaniesService {
 
       if (!doc.fiscalDirectionManual) {
         effectiveDirection = classifyDocumentFiscalDirection(company, doc);
-        const shouldClearSelfClient =
-          effectiveDirection === DocumentFiscalDirection.RECEIVED && doc.clientId !== null;
-        if (effectiveDirection !== doc.fiscalDirection || shouldClearSelfClient) {
+        const isPo = isPurchaseOrderDocument(doc.documentType);
+        const shouldClearNonClient =
+          doc.clientId !== null &&
+          ((isPo && effectiveDirection === DocumentFiscalDirection.EMITTED) ||
+            (!isPo && effectiveDirection === DocumentFiscalDirection.RECEIVED));
+        if (effectiveDirection !== doc.fiscalDirection || shouldClearNonClient) {
           await doc.update({
             fiscalDirection: effectiveDirection,
-            ...(shouldClearSelfClient ? { clientId: null } : {}),
+            ...(shouldClearNonClient ? { clientId: null } : {}),
           });
           updatedCount++;
         }

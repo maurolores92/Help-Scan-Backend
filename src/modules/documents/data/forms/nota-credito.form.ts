@@ -11,7 +11,7 @@ export const NOTA_CREDITO_FORM_SEED: DefaultDocumentFormSeed = {
     'Comprobante fiscal ARCA para anulaciones, devoluciones o bonificaciones que restan saldo sobre facturas emitidas o recibidas.',
   icon: 'tabler:file-minus',
   displayOrder: 2,
-  version: 2,
+  version: 3,
   matchAliases: [
     'nota_credito',
     'nota_de_credito',
@@ -24,7 +24,7 @@ export const NOTA_CREDITO_FORM_SEED: DefaultDocumentFormSeed = {
     'nc',
   ],
   aiExtractionGuide:
-    'Extraer datos fiscales ARCA de Nota de Crédito: letra (A/B/C/M/E), código ARCA (003,008,013,053,203,208,213), comprobante asociado obligatorio (tipo y N° de factura que anula/ajusta), motivo del crédito (Anulación, Devolución, Descuento, Diferencia de precio), CAE/CAI, emisor, receptor e importes acreditados.',
+    'Extraer datos fiscales ARCA de Nota de Crédito: letra (A/B/C/M/E), código ARCA (003,008,013,053,203,208,213), comprobante asociado obligatorio (tipo y N° de factura que anula/ajusta), motivo del crédito (Anulación, Devolución, Descuento, Diferencia de precio), CAE/CAI, emisor, receptor, netos e IVA por alícuota (21%, 10.5%, 27%), percepciones IIBB/IVA discriminadas e importes acreditados.',
   sectionsSchema: [
     {
       id: 'nc_header',

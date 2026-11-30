@@ -248,3 +248,125 @@ export function classifyDocumentFiscalDirection(
 
   return DocumentFiscalDirection.UNKNOWN;
 }
+
+/**
+ * Determina si el tipo de documento corresponde a una Orden de Compra (OC).
+ */
+export function isPurchaseOrderDocument(documentType?: string | null): boolean {
+  const norm = String(documentType || '')
+    .trim()
+    .toLowerCase()
+    .replace(/[\s-]+/g, '_');
+  if (!norm) return false;
+  return (
+    norm === 'orden_compra' ||
+    norm === 'orden_de_compra' ||
+    norm === 'purchase_order' ||
+    norm === 'oc' ||
+    norm.includes('orden_compra')
+  );
+}
+
+/**
+ * Resuelve qué contraparte (si corresponde) debe asociarse o crearse en `clients`
+ * según el tipo documental y la dirección fiscal (`EMITTED` vs `RECEIVED`):
+ * - Documentos generales/ventas (`EMITTED` / `UNKNOWN`): destinatario (`recipient*`).
+ * - Facturas/comprobantes de compra recibidos (`RECEIVED`, no OC): no crea cliente.
+ * - Orden de Compra recibida de un cliente (`orden_compra` + `RECEIVED`): el emisor de la OC ES el cliente.
+ * - Orden de Compra emitida a proveedor (`orden_compra` + `EMITTED`): destinatario es proveedor, no crea cliente.
+ */
+export function resolveClientPartyForDocument(params: {
+  documentType?: string | null;
+  fiscalDirection: DocumentFiscalDirection;
+  issuerName?: string | null;
+  issuerTaxId?: string | null;
+  recipientName?: string | null;
+  recipientTaxId?: string | null;
+  recipientEmail?: string | null;
+  recipientPhone?: string | null;
+  deliveryAddress?: string | null;
+  responsiblePerson?: string | null;
+  taxCondition?: string | null;
+  paymentTerms?: string | null;
+  extractedData?: Record<string, any> | null;
+}): {
+  shouldLinkClient: boolean;
+  targetSide: 'recipient' | 'issuer' | null;
+  allowPurchaseOrderClient: boolean;
+  party?: {
+    recipientName?: string | null;
+    recipientTaxId?: string | null;
+    recipientEmail?: string | null;
+    recipientPhone?: string | null;
+    deliveryAddress?: string | null;
+    responsiblePerson?: string | null;
+    taxCondition?: string | null;
+    paymentTerms?: string | null;
+    issuerTaxId?: string | null;
+  };
+} {
+  if (isPurchaseOrderDocument(params.documentType)) {
+    if (params.fiscalDirection === DocumentFiscalDirection.RECEIVED) {
+      const attrs =
+        params.extractedData?.attributes && typeof params.extractedData.attributes === 'object'
+          ? params.extractedData.attributes
+          : {};
+      const issuerEmail =
+        pickAttr(params.extractedData, ['email_emisor', 'correo_emisor']) || null;
+      const issuerPhone =
+        pickAttr(params.extractedData, ['telefono_emisor', 'tel_emisor']) || null;
+      const issuerAddress =
+        pickAttr(params.extractedData, ['domicilio_emisor', 'direccion_emisor']) ||
+        params.deliveryAddress ||
+        null;
+
+      return {
+        shouldLinkClient: true,
+        targetSide: 'issuer',
+        allowPurchaseOrderClient: true,
+        party: {
+          recipientName: params.issuerName,
+          recipientTaxId: params.issuerTaxId,
+          recipientEmail: issuerEmail || attrs.email_comprador || null,
+          recipientPhone: issuerPhone || attrs.telefono_comprador || null,
+          deliveryAddress: issuerAddress,
+          responsiblePerson: params.responsiblePerson,
+          taxCondition: params.taxCondition,
+          paymentTerms: params.paymentTerms,
+          issuerTaxId: params.recipientTaxId,
+        },
+      };
+    }
+
+    return {
+      shouldLinkClient: false,
+      targetSide: null,
+      allowPurchaseOrderClient: false,
+    };
+  }
+
+  if (params.fiscalDirection === DocumentFiscalDirection.RECEIVED) {
+    return {
+      shouldLinkClient: false,
+      targetSide: null,
+      allowPurchaseOrderClient: false,
+    };
+  }
+
+  return {
+    shouldLinkClient: true,
+    targetSide: 'recipient',
+    allowPurchaseOrderClient: false,
+    party: {
+      recipientName: params.recipientName,
+      recipientTaxId: params.recipientTaxId,
+      recipientEmail: params.recipientEmail,
+      recipientPhone: params.recipientPhone,
+      deliveryAddress: params.deliveryAddress,
+      responsiblePerson: params.responsiblePerson,
+      taxCondition: params.taxCondition,
+      paymentTerms: params.paymentTerms,
+      issuerTaxId: params.issuerTaxId,
+    },
+  };
+}

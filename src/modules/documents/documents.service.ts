@@ -23,7 +23,11 @@ import {
 } from './document.model';
 import { DocumentFormRecord } from './models/document-form-record.model';
 import { DocumentFormsService } from './services/document-forms.service';
-import { classifyDocumentFiscalDirection } from './helpers/document-direction.helper';
+import {
+  classifyDocumentFiscalDirection,
+  isPurchaseOrderDocument,
+  resolveClientPartyForDocument,
+} from './helpers/document-direction.helper';
 import { QueryDocumentDto } from './dto/query-document.dto';
 import { ValidateDocumentDto } from './dto/validate-document.dto';
 import { RejectDocumentDto } from './dto/reject-document.dto';
@@ -543,45 +547,6 @@ export class DocumentsService {
     const effectiveDirection =
       updatePayload.fiscalDirection ?? doc.fiscalDirection ?? DocumentFiscalDirection.UNKNOWN;
 
-    if (dto.clientId !== undefined) {
-      if (dto.clientId === null) {
-        updatePayload.clientId = null;
-      } else {
-        if (this.clientsService) {
-          await this.clientsService.findById(dto.clientId, doc.companyId);
-        }
-        updatePayload.clientId = dto.clientId;
-      }
-    } else if (effectiveDirection === DocumentFiscalDirection.RECEIVED) {
-      updatePayload.clientId = null;
-    } else if (
-      this.clientsService &&
-      (dto.recipientTaxId !== undefined || dto.recipientName !== undefined || dto.issuerTaxId !== undefined || !doc.clientId)
-    ) {
-      const matchedClient = await this.clientsService
-        .resolveOrCreateClientForDocument(doc.companyId, {
-          recipientName: updatePayload.recipientName ?? doc.recipientName,
-          recipientTaxId: updatePayload.recipientTaxId ?? doc.recipientTaxId,
-          recipientEmail: updatePayload.recipientEmail ?? doc.recipientEmail,
-          recipientPhone: updatePayload.recipientPhone ?? doc.recipientPhone,
-          deliveryAddress: updatePayload.deliveryAddress ?? doc.deliveryAddress,
-          responsiblePerson: updatePayload.responsiblePerson ?? doc.responsiblePerson,
-          taxCondition: updatePayload.taxCondition ?? doc.taxCondition,
-          paymentTerms: updatePayload.paymentTerms ?? doc.paymentTerms,
-          issuerTaxId: updatePayload.issuerTaxId ?? doc.issuerTaxId,
-          rawText: doc.rawText,
-          extractedData: updatePayload.extractedData ?? doc.extractedData,
-          sourceDocumentName: doc.originalName,
-          actorUserId: userId,
-          fiscalDirection: effectiveDirection,
-          companyProfile,
-        })
-        .catch(() => null);
-      if (matchedClient) {
-        updatePayload.clientId = matchedClient.id;
-      }
-    }
-
     let resolvedFormSchema: any = null;
     if (this.documentFormsService) {
       resolvedFormSchema = await this.documentFormsService
@@ -592,17 +557,75 @@ export class DocumentsService {
       }
     }
 
+    const effectiveDocType =
+      resolvedFormSchema?.code || updatePayload.documentType || doc.documentType;
+
+    const clientResolution = resolveClientPartyForDocument({
+      documentType: effectiveDocType,
+      fiscalDirection: effectiveDirection,
+      issuerName: updatePayload.issuerName ?? doc.issuerName,
+      issuerTaxId: updatePayload.issuerTaxId ?? doc.issuerTaxId,
+      recipientName: updatePayload.recipientName ?? doc.recipientName,
+      recipientTaxId: updatePayload.recipientTaxId ?? doc.recipientTaxId,
+      recipientEmail: updatePayload.recipientEmail ?? doc.recipientEmail,
+      recipientPhone: updatePayload.recipientPhone ?? doc.recipientPhone,
+      deliveryAddress: updatePayload.deliveryAddress ?? doc.deliveryAddress,
+      responsiblePerson: updatePayload.responsiblePerson ?? doc.responsiblePerson,
+      taxCondition: updatePayload.taxCondition ?? doc.taxCondition,
+      paymentTerms: updatePayload.paymentTerms ?? doc.paymentTerms,
+      extractedData: updatePayload.extractedData ?? doc.extractedData,
+    });
+
+    if (dto.clientId !== undefined) {
+      if (dto.clientId === null) {
+        updatePayload.clientId = null;
+      } else {
+        if (this.clientsService) {
+          await this.clientsService.findById(dto.clientId, doc.companyId);
+        }
+        updatePayload.clientId = dto.clientId;
+      }
+    } else if (!clientResolution.shouldLinkClient) {
+      updatePayload.clientId = null;
+    } else if (
+      this.clientsService &&
+      clientResolution.party &&
+      (dto.recipientTaxId !== undefined || dto.recipientName !== undefined || dto.issuerTaxId !== undefined || dto.issuerName !== undefined || dto.fiscalDirection !== undefined || !doc.clientId)
+    ) {
+      const matchedClient = await this.clientsService
+        .resolveOrCreateClientForDocument(doc.companyId, {
+          ...clientResolution.party,
+          rawText: doc.rawText,
+          extractedData: updatePayload.extractedData ?? doc.extractedData,
+          sourceDocumentName: doc.originalName,
+          actorUserId: userId,
+          fiscalDirection: effectiveDirection,
+          allowPurchaseOrderClient: clientResolution.allowPurchaseOrderClient,
+          companyProfile,
+        })
+        .catch(() => null);
+      if (matchedClient) {
+        updatePayload.clientId = matchedClient.id;
+      }
+    }
+
     await doc.update(updatePayload);
 
     if (this.documentFormsService) {
-      const targetDocType =
-        resolvedFormSchema?.code || updatePayload.documentType || doc.documentType || 'documento_general';
+      const targetDocType = effectiveDocType || 'documento_general';
       const mergedFormData = this.documentFormsService.buildFormDataFromExtraction(
         resolvedFormSchema,
         updatePayload.extractedData ?? doc.extractedData,
         dto.documentType ?? doc.documentType,
         dto.formData ?? doc.formRecord?.formData ?? {},
       );
+      if (isPurchaseOrderDocument(targetDocType) && !mergedFormData.orderScope) {
+        if (effectiveDirection === DocumentFiscalDirection.RECEIVED) {
+          mergedFormData.orderScope = 'OC Recibida de Cliente (Pedido de Venta)';
+        } else if (effectiveDirection === DocumentFiscalDirection.EMITTED) {
+          mergedFormData.orderScope = 'OC Emitida a Proveedor (Compra)';
+        }
+      }
       await this.documentFormsService
         .upsertFormRecord({
           companyId: doc.companyId,

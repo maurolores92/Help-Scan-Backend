@@ -11,7 +11,7 @@ export const FACTURA_FORM_SEED: DefaultDocumentFormSeed = {
     'Esquema fiscal unificado ARCA para Factura A/B/C/M/E y Factura de Crédito Electrónica (FCE MiPyME).',
   icon: 'tabler:file-invoice',
   displayOrder: 1,
-  version: 4,
+  version: 5,
   matchAliases: [
     'factura',
     'factura_a',
@@ -24,7 +24,7 @@ export const FACTURA_FORM_SEED: DefaultDocumentFormSeed = {
     'comprobante_fiscal',
   ],
   aiExtractionGuide:
-    'Extraer campos fiscales ARCA de Factura: letra (A/B/C/M/E), afipVoucherCode (001,006,011,051,201,206,211), punto de venta (5 dígitos), autorización CAE/CAEA/CAI y vencimiento, concepto ARCA (Productos/Servicios/Productos y Servicios), período desde/hasta, IIBB e Inicio de Actividades del emisor, condición IVA de emisor y receptor, cotización si moneda es USD/EUR, alícuotas IVA (21%, 10.5%, 27%), exento y percepciones.',
+    'Extraer campos fiscales ARCA de Factura: letra (A/B/C/M/E), afipVoucherCode (001,006,011,051,201,206,211), punto de venta (5 dígitos), autorización CAE/CAEA/CAI y vencimiento, concepto ARCA (Productos/Servicios/Productos y Servicios), período desde/hasta, IIBB e Inicio de Actividades del emisor, condición IVA de emisor y receptor, cotización si moneda es USD/EUR, netos gravados y alícuotas IVA (21%, 10.5%, 27%), exento y percepciones discriminadas (IIBB ARBA, AGIP, Conv. Multilateral, Percepción IVA e Impuestos Internos).',
   sectionsSchema: [
     {
       id: 'arca_header',
