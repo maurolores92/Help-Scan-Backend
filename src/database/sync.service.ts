@@ -128,6 +128,7 @@ export class SyncService implements OnModuleInit {
       `ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "max_ai_queries_monthly" INTEGER DEFAULT NULL;`,
       `ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "trade_name" VARCHAR(200) DEFAULT NULL;`,
       `ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "tax_condition" VARCHAR(60) DEFAULT NULL;`,
+      `ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "erp_system" VARCHAR(30) DEFAULT NULL;`,
       `ALTER TABLE "companies" ALTER COLUMN "max_users" DROP NOT NULL;`,
       `ALTER TABLE "company_monthly_usages" ADD COLUMN IF NOT EXISTS "pages_count" INTEGER NOT NULL DEFAULT 0;`,
     ];
@@ -190,6 +191,9 @@ export class SyncService implements OnModuleInit {
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "payment_status" VARCHAR(25) NOT NULL DEFAULT 'PENDING';`,
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "paid_at" DATE DEFAULT NULL;`,
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "payment_reference" VARCHAR(150) DEFAULT NULL;`,
+      `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "erp_exported_at" TIMESTAMP WITH TIME ZONE DEFAULT NULL;`,
+      `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "erp_exported_system" VARCHAR(30) DEFAULT NULL;`,
+      `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "erp_exported_by_user_id" INTEGER DEFAULT NULL;`,
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "due_alert_sent_at" TIMESTAMP WITH TIME ZONE DEFAULT NULL;`,
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "duplicate_of_document_id" INTEGER DEFAULT NULL;`,
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "validation_warnings" JSONB DEFAULT '[]'::jsonb;`,

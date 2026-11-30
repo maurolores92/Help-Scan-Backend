@@ -121,6 +121,12 @@ export const permissionsData = [
     categoria: CategoriaPermiso.DOCUMENTS,
   },
   {
+    name: 'EXPORT_DOCUMENT_ERP',
+    displayName: 'Enviar Documentos al ERP',
+    description: 'Permite precargar comprobantes validados en el sistema ERP de la empresa (Tango, Bejerman, Softland)',
+    categoria: CategoriaPermiso.DOCUMENTS,
+  },
+  {
     name: 'QUERY_AI_DOCUMENTS',
     displayName: 'Consultar Documentos con IA',
     description: 'Habilita el motor de consultas inteligentes y visibilidad del cupo mensual de IA',

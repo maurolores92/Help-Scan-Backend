@@ -9,6 +9,8 @@ import { FtpDevice } from '../ftp-devices/ftp-device.model';
 import { DocumentsService } from './documents.service';
 import { DocumentLinksController } from './document-links.controller';
 import { DocumentsController } from './documents.controller';
+import { DocumentErpExportController } from './document-erp-export.controller';
+import { DocumentErpExportService } from './services/document-erp-export.service';
 import { DocumentAiExtractorService } from './services/document-ai-extractor.service';
 import { DocumentDueAlertsService } from './services/document-due-alerts.service';
 import { DocumentExportService } from './services/document-export.service';
@@ -38,8 +40,9 @@ import { PlansModule } from '../plans/plans.module';
     NotificationsModule,
     PlansModule,
   ],
-  controllers: [DocumentLinksController, DocumentsController],
+  controllers: [DocumentLinksController, DocumentErpExportController, DocumentsController],
   providers: [
+    DocumentErpExportService,
     DocumentAiExtractorService,
     DocumentFiscalChecksService,
     DocumentFormsService,

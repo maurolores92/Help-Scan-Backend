@@ -205,6 +205,7 @@ export class SeedService {
           'VIEW_DASHBOARD',
           'VIEW_DOCUMENTS',
           'UPLOAD_DOCUMENT',
+          'EXPORT_DOCUMENT_ERP',
           'QUERY_AI_DOCUMENTS',
           'VIEW_CHANNELS',
           'MANAGE_OWN_EMAIL',

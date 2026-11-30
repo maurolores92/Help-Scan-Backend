@@ -9,6 +9,7 @@ import {
   Table,
 } from 'sequelize-typescript';
 import { Plan } from '../plans/plan.model';
+import { CompanyErpSystem } from './company-erp-system.enum';
 
 export enum CompanyStatus {
   ACTIVE = 'ACTIVE',
@@ -83,6 +84,13 @@ export class Company extends Model {
     field: 'tax_condition',
   })
   declare taxCondition: string | null;
+
+  @Column({
+    type: DataType.STRING(30),
+    allowNull: true,
+    field: 'erp_system',
+  })
+  declare erpSystem: CompanyErpSystem | null;
 
   @Column({
     type: DataType.STRING(150),

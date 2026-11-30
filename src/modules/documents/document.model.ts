@@ -549,6 +549,27 @@ export class Document extends Model {
   @Column({
     type: DataType.DATE,
     allowNull: true,
+    field: 'erp_exported_at',
+  })
+  declare erpExportedAt: Date | null;
+
+  @Column({
+    type: DataType.STRING(30),
+    allowNull: true,
+    field: 'erp_exported_system',
+  })
+  declare erpExportedSystem: string | null;
+
+  @Column({
+    type: DataType.INTEGER,
+    allowNull: true,
+    field: 'erp_exported_by_user_id',
+  })
+  declare erpExportedByUserId: number | null;
+
+  @Column({
+    type: DataType.DATE,
+    allowNull: true,
     field: 'due_alert_sent_at',
   })
   declare dueAlertSentAt: Date | null;
