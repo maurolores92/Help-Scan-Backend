@@ -1,11 +1,11 @@
 ---
 paths:
-  - "backend/**"
+  - "src/**"
 ---
 
 # Reglas de Desarrollo API / Backend (NestJS + Sequelize)
 
-Estas reglas establecen los estándares de arquitectura y backend para todas las APIs e integraciones del directorio `backend/`.
+Estas reglas establecen los estándares de arquitectura y backend para todas las APIs e integraciones de este repositorio.
 
 ## 1. Arquitectura de Software y Buenas Prácticas
 - **Principios de Diseño Modular**: Seguir estrictamente la arquitectura modular de NestJS (Controllers, Services, Modules, Repositories/Models).

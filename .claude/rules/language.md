@@ -54,12 +54,4 @@ Nunca uses términos en español en el código. Equivalencias canónicas (tomada
 ## Backend (NestJS / Node)
 - **Código Fuente:** Clases, servicios, controladores, DTOs, métodos, interfaces y entidades **SIEMPRE en Inglés** (`ServiceOrderService`, `createServiceOrderDto`, `findAllActive`, etc.).
 - **Mensajes de Respuesta / Excepciones:** Los textos de error dirigidos al usuario pueden estar en Español (`throw new BadRequestException('La orden no se encuentra en estado asignada')`), pero el código que los maneja siempre en Inglés.
-
----
-
-## Frontend (React / Next.js)
-- **Rutas Públicas (`frontend/src/pages/`):** Estrictamente en inglés (ej: `/service-orders`, `/clients`, `/machines`).
-- **Componentes y Vistas (`src/views/`, `src/components/`):** PascalCase en inglés (ej: `RouteTurnCard`, `FinalizeOrderModal`, `DispatchBoardCard`).
-- **Hooks y Utilidades:** camelCase en inglés con prefijo `use` (ej: `useTechnicianWorkflow`, `useDispatchBoardDnD`).
-- **Única Excepción Aceptada:** Nombres de campos que ya forman parte de un contrato existente con el backend/BD o de terminología fiscal AFIP (ej: `cuit`, `cae`, `razonSocial`) o atributos existentes de Sequelize (`razonSocial`, `marcado`).
-- **Textos de UI en Español:** Toda etiqueta, texto, botón, placeholder y diálogo visible para el operador humano se redacta en Español neutro/argentino.
+- **Única Excepción Aceptada:** Nombres de campos que ya forman parte de un contrato existente con la BD o de terminología fiscal AFIP (ej: `cuit`, `cae`, `razonSocial`) o atributos existentes de Sequelize (`razonSocial`, `marcado`).

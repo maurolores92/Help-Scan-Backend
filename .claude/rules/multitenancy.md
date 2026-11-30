@@ -1,6 +1,6 @@
 ---
 paths:
-  - "backend/**"
+  - "src/**"
 ---
 
 # Reglas Obligatorias de Arquitectura Multitenancy (HC-SCAN)

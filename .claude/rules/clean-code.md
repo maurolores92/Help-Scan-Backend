@@ -1,6 +1,6 @@
 # Reglas de Clean Code, Modularización y Arquitectura Base
 
-> Estas reglas son obligatorias y se aplican a **TODO** el código escrito o modificado en este proyecto (tanto en Backend NestJS como en Frontend React/Next.js).
+> Estas reglas son obligatorias y se aplican a **TODO** el código escrito o modificado en este proyecto (Backend NestJS + Sequelize).
 
 ---
 
@@ -10,9 +10,6 @@
 | :--- | :--- | :--- |
 | **Backend Service (`*.service.ts`)** | **250 - 300 líneas** | **PROHIBIDO crear archivos monolíticos.** Dividir en sub-servicios temáticos bajo `services/` (ej: `service-order-route.service.ts`, `service-order-workflow.service.ts`, `service-order-audit.service.ts`). |
 | **Backend Controller (`*.controller.ts`)** | **~200 líneas** | Extraer lógica a DTOs / Guards / Pipes. Si tiene demasiadas rutas dispares, dividir en controladores temáticos. |
-| **Frontend Componente (`*.tsx`)** | **150 - 200 líneas** | Extraer partes visuales a subcomponentes en `components/`. Extraer lógica, estados y llamadas a hooks dedicados en `hooks/use*.ts`. |
-| **Páginas de Next.js (`src/pages/*.tsx`)** | **30 - 50 líneas** | Deben ser *Thin Wrappers* que solo configuran ACL y renderizan la vista desde `src/views/`. |
-| **Custom Hooks (`use*.ts`)** | **150 líneas** | Descomponer en hooks especializados por responsabilidad (ej: `useTechnicianDashboardData`, `useTechnicianWorkflow`). |
 | **DTOs (`*.dto.ts`)** | **1 DTO por archivo** | O agrupados por operación (`create-*.dto.ts`, `reorder-route.dto.ts`). No concentrar decenas de DTOs en un solo archivo. |
 
 ---
@@ -21,7 +18,7 @@
 
 > *"Si tocas un archivo largo, tu trabajo incluye dejarlo más corto y modular de lo que estaba."*
 
-Cuando debas implementar una nueva funcionalidad o resolver un bug en un archivo que **YA supera los límites** (por ejemplo, un `service-orders.service.ts` de 800 líneas o un componente frontend de 400 líneas):
+Cuando debas implementar una nueva funcionalidad o resolver un bug en un archivo que **YA supera los límites** (por ejemplo, un `service-orders.service.ts` de 800 líneas):
 1. **QUEDA TERMINANTEMENTE PROHIBIDO seguir agregando métodos directamente en el archivo monolítico.**
 2. **Estrategia de Extracción Inmediata:**
    - La nueva funcionalidad **DEBE** nacer en un sub-servicio o helper modular (ej: `src/modules/service-orders/services/service-orders-route.service.ts`).
@@ -49,5 +46,4 @@ Cuando debas implementar una nueva funcionalidad o resolver un bug en un archivo
 ## 4. Separación de Responsabilidades (SoC)
 - **No mezclar capas**:
   - Los controladores **NUNCA** contienen lógica de negocio ni consultas a la base de datos (delega 100% en servicios).
-  - Los componentes visuales de UI **NUNCA** contienen llamadas HTTP directas ni manipulación de estado compleja (delega en hooks `use*.ts`).
 - **Inmutabilidad y Funciones Puras**: Privilegia funciones puras sin efectos secundarios para cálculos, mapeos y filtros de datos.
