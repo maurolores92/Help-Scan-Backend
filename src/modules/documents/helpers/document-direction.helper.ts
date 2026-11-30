@@ -1,6 +1,9 @@
 import { DocumentFiscalDirection } from '../document.model';
 import { normalizeTaxIdDigits } from './document-fiscal-checks.helper';
-import { normalizeClientNameKey } from '../../clients/helpers/client-document-matching.helper';
+import {
+  buildCompanyNameKeys,
+  matchesCompanyName,
+} from './company-name-matching.helper';
 
 export interface CompanyFiscalIdentity {
   id?: number;
@@ -33,7 +36,9 @@ function normalizePhoneTail(phone?: string | null): string {
 }
 
 function normalizeEmailValue(email?: string | null): string {
-  const clean = String(email || '').trim().toLowerCase();
+  const clean = String(email || '')
+    .trim()
+    .toLowerCase();
   return clean.includes('@') ? clean : '';
 }
 
@@ -56,40 +61,9 @@ function addressesLookSimilar(a?: string | null, b?: string | null): boolean {
   for (const token of tokensA) {
     if (tokensB.has(token)) matches++;
   }
-  return matches >= Math.min(2, tokensA.length) && matches / tokensA.length >= 0.5;
-}
-
-function buildCompanyNameKeys(company: CompanyFiscalIdentity): Set<string> {
-  const keys = new Set<string>();
-  for (const candidate of [company.legalName, company.name, company.tradeName]) {
-    const norm = normalizeClientNameKey(candidate);
-    if (norm.length >= 3) {
-      keys.add(norm);
-    }
-  }
-  return keys;
-}
-
-function matchesCompanyName(
-  partyName: string | null | undefined,
-  companyNameKeys: Set<string>,
-): boolean {
-  if (companyNameKeys.size === 0) return false;
-  const partyKey = normalizeClientNameKey(partyName);
-  if (partyKey.length < 3) return false;
-
-  if (companyNameKeys.has(partyKey)) return true;
-
-  for (const compKey of companyNameKeys) {
-    if (
-      compKey.length >= 5 &&
-      partyKey.length >= 5 &&
-      (partyKey.includes(compKey) || compKey.includes(partyKey))
-    ) {
-      return true;
-    }
-  }
-  return false;
+  return (
+    matches >= Math.min(2, tokensA.length) && matches / tokensA.length >= 0.5
+  );
 }
 
 function pickAttr(
@@ -164,17 +138,24 @@ export function classifyDocumentFiscalDirection(
 
   const companyDigits = normalizeTaxIdDigits(company.taxId);
   const issuerDigits = normalizeTaxIdDigits(
-    doc.issuerTaxId || pickAttr(doc.extractedData, ['cuit_emisor', 'issuer_tax_id']),
+    doc.issuerTaxId ||
+      pickAttr(doc.extractedData, ['cuit_emisor', 'issuer_tax_id']),
   );
   const recipientDigits = normalizeTaxIdDigits(
     doc.recipientTaxId ||
-      pickAttr(doc.extractedData, ['cuit_cliente', 'cuit_receptor', 'recipient_tax_id']),
+      pickAttr(doc.extractedData, [
+        'cuit_cliente',
+        'cuit_receptor',
+        'recipient_tax_id',
+      ]),
   );
 
   // 1. Nivel más confiable: comparación estricta por CUIT/CUIL/DNI
   if (companyDigits.length >= 7) {
-    const issuerMatchTax = issuerDigits.length >= 7 && issuerDigits === companyDigits;
-    const recipientMatchTax = recipientDigits.length >= 7 && recipientDigits === companyDigits;
+    const issuerMatchTax =
+      issuerDigits.length >= 7 && issuerDigits === companyDigits;
+    const recipientMatchTax =
+      recipientDigits.length >= 7 && recipientDigits === companyDigits;
 
     if (issuerMatchTax && !recipientMatchTax) {
       return DocumentFiscalDirection.EMITTED;
@@ -183,7 +164,12 @@ export function classifyDocumentFiscalDirection(
       return DocumentFiscalDirection.RECEIVED;
     }
     // Si ambos CUIT existen y ninguno coincide con la empresa, no forzar falso positivo por texto
-    if (issuerDigits.length >= 7 && recipientDigits.length >= 7 && !issuerMatchTax && !recipientMatchTax) {
+    if (
+      issuerDigits.length >= 7 &&
+      recipientDigits.length >= 7 &&
+      !issuerMatchTax &&
+      !recipientMatchTax
+    ) {
       return DocumentFiscalDirection.UNKNOWN;
     }
   }
@@ -195,7 +181,12 @@ export function classifyDocumentFiscalDirection(
     pickAttr(doc.extractedData, ['razon_social_emisor', 'emisor', 'proveedor']);
   const recipientName =
     doc.recipientName ||
-    pickAttr(doc.extractedData, ['cliente', 'razon_social', 'razon_social_cliente', 'receptor']);
+    pickAttr(doc.extractedData, [
+      'cliente',
+      'razon_social',
+      'razon_social_cliente',
+      'receptor',
+    ]);
 
   const issuerMatchName = matchesCompanyName(issuerName, companyNameKeys);
   const recipientMatchName = matchesCompanyName(recipientName, companyNameKeys);
@@ -212,7 +203,8 @@ export function classifyDocumentFiscalDirection(
     pickAttr(doc.extractedData, ['email_emisor', 'correo_emisor']),
   );
   const recipientEmail = normalizeEmailValue(
-    doc.recipientEmail || pickAttr(doc.extractedData, ['email_cliente', 'correo_cliente']),
+    doc.recipientEmail ||
+      pickAttr(doc.extractedData, ['email_cliente', 'correo_cliente']),
   );
   const compEmail = normalizeEmailValue(company.email);
 
@@ -220,14 +212,22 @@ export function classifyDocumentFiscalDirection(
     pickAttr(doc.extractedData, ['telefono_emisor', 'tel_emisor']),
   );
   const recipientPhone = normalizePhoneTail(
-    doc.recipientPhone || pickAttr(doc.extractedData, ['telefono_cliente', 'telefono']),
+    doc.recipientPhone ||
+      pickAttr(doc.extractedData, ['telefono_cliente', 'telefono']),
   );
   const compPhone = normalizePhoneTail(company.phone);
 
-  const issuerAddress = pickAttr(doc.extractedData, ['domicilio_emisor', 'direccion_emisor']);
+  const issuerAddress = pickAttr(doc.extractedData, [
+    'domicilio_emisor',
+    'direccion_emisor',
+  ]);
   const recipientAddress =
     doc.deliveryAddress ||
-    pickAttr(doc.extractedData, ['domicilio_cliente', 'direccion_cliente', 'domicilio']);
+    pickAttr(doc.extractedData, [
+      'domicilio_cliente',
+      'direccion_cliente',
+      'domicilio',
+    ]);
 
   const issuerContactMatch =
     (compEmail && issuerEmail && compEmail === issuerEmail) ||
@@ -308,15 +308,21 @@ export function resolveClientPartyForDocument(params: {
   if (isPurchaseOrderDocument(params.documentType)) {
     if (params.fiscalDirection === DocumentFiscalDirection.RECEIVED) {
       const attrs =
-        params.extractedData?.attributes && typeof params.extractedData.attributes === 'object'
+        params.extractedData?.attributes &&
+        typeof params.extractedData.attributes === 'object'
           ? params.extractedData.attributes
           : {};
       const issuerEmail =
-        pickAttr(params.extractedData, ['email_emisor', 'correo_emisor']) || null;
+        pickAttr(params.extractedData, ['email_emisor', 'correo_emisor']) ||
+        null;
       const issuerPhone =
-        pickAttr(params.extractedData, ['telefono_emisor', 'tel_emisor']) || null;
+        pickAttr(params.extractedData, ['telefono_emisor', 'tel_emisor']) ||
+        null;
       const issuerAddress =
-        pickAttr(params.extractedData, ['domicilio_emisor', 'direccion_emisor']) ||
+        pickAttr(params.extractedData, [
+          'domicilio_emisor',
+          'direccion_emisor',
+        ]) ||
         params.deliveryAddress ||
         null;
 
