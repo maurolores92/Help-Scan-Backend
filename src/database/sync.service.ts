@@ -126,6 +126,8 @@ export class SyncService implements OnModuleInit {
       `ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "max_documents" INTEGER DEFAULT NULL;`,
       `ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "max_storage_mb" INTEGER DEFAULT NULL;`,
       `ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "max_ai_queries_monthly" INTEGER DEFAULT NULL;`,
+      `ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "trade_name" VARCHAR(200) DEFAULT NULL;`,
+      `ALTER TABLE "companies" ADD COLUMN IF NOT EXISTS "tax_condition" VARCHAR(60) DEFAULT NULL;`,
       `ALTER TABLE "companies" ALTER COLUMN "max_users" DROP NOT NULL;`,
       `ALTER TABLE "company_monthly_usages" ADD COLUMN IF NOT EXISTS "pages_count" INTEGER NOT NULL DEFAULT 0;`,
     ];
@@ -191,6 +193,8 @@ export class SyncService implements OnModuleInit {
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "due_alert_sent_at" TIMESTAMP WITH TIME ZONE DEFAULT NULL;`,
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "duplicate_of_document_id" INTEGER DEFAULT NULL;`,
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "validation_warnings" JSONB DEFAULT '[]'::jsonb;`,
+      `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "fiscal_direction" VARCHAR(20) NOT NULL DEFAULT 'UNKNOWN';`,
+      `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "fiscal_direction_manual" BOOLEAN NOT NULL DEFAULT FALSE;`,
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "client_id" INTEGER DEFAULT NULL;`,
     ];
 
@@ -382,6 +386,7 @@ export class SyncService implements OnModuleInit {
       { table: 'documents', name: 'idx_documents_company_id', column: 'company_id' },
       { table: 'documents', name: 'idx_documents_user_id', column: 'user_id' },
       { table: 'documents', name: 'idx_documents_status', column: 'status' },
+      { table: 'documents', name: 'idx_documents_fiscal_direction', column: 'fiscal_direction' },
       { table: 'documents', name: 'idx_documents_file_hash', column: 'file_hash' },
       { table: 'documents', name: 'idx_documents_purchase_order_number', column: 'purchase_order_number' },
       { table: 'documents', name: 'idx_documents_department', column: 'department' },

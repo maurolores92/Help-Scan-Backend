@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Delete,
+  ForbiddenException,
   Get,
   Param,
   ParseIntPipe,
@@ -17,22 +18,72 @@ import { CompaniesService } from './companies.service';
 import { UsersService } from '../users/users.service';
 import { CreateCompanyDto } from './dto/create-company.dto';
 import { UpdateCompanyDto } from './dto/update-company.dto';
+import { UpdateMyCompanyProfileDto } from './dto/update-my-company-profile.dto';
 import { QueryCompanyDto } from './dto/query-company.dto';
 import { CreateUserDto } from '../users/dto/create-user.dto';
 import { CompanyStatus } from './company.model';
-import { assertPlatformSuperAdmin } from '../../common/utils/tenant-scope.util';
+import {
+  assertPlatformSuperAdmin,
+  isPlatformSuperAdmin,
+  requireTenantCompanyId,
+} from '../../common/utils/tenant-scope.util';
+import { PermissionsGuard } from '../auth/guards/permissions.guard';
+import { RequirePermission } from '../auth/decorators/require-permission.decorator';
 
 /**
  * Controlador de gestión de Compañías (Tenants).
- * Acceso exclusivo del Super Administrador de la plataforma (no existen permisos delegables).
+ * Acceso global de Super Administrador + autogestión de Datos de la Empresa para administradores del tenant.
  */
 @Controller('companies')
-@UseGuards(AuthGuard('jwt'))
+@UseGuards(AuthGuard('jwt'), PermissionsGuard)
 export class CompaniesController {
   constructor(
     private readonly companiesService: CompaniesService,
     private readonly usersService: UsersService,
   ) {}
+
+  private assertTenantProfileAccess(user: any): number {
+    if (isPlatformSuperAdmin(user)) {
+      throw new ForbiddenException(
+        'El Super Administrador de plataforma no posee perfil operativo de empresa.',
+      );
+    }
+    return requireTenantCompanyId(user);
+  }
+
+  @Get('my-profile')
+  @RequirePermission('VIEW_COMPANY_PROFILE', 'MANAGE_COMPANY_PROFILE')
+  getMyProfile(@GetUser() user: any) {
+    const companyId = this.assertTenantProfileAccess(user);
+    return this.companiesService.getMyProfile(companyId);
+  }
+
+  @Patch('my-profile')
+  @RequirePermission('MANAGE_COMPANY_PROFILE')
+  updateMyProfile(
+    @Body() dto: UpdateMyCompanyProfileDto,
+    @GetUser() user: any,
+  ) {
+    const companyId = this.assertTenantProfileAccess(user);
+    return this.companiesService.updateMyProfile(companyId, dto, user.id);
+  }
+
+  @Put('my-profile')
+  @RequirePermission('MANAGE_COMPANY_PROFILE')
+  updateMyProfilePut(
+    @Body() dto: UpdateMyCompanyProfileDto,
+    @GetUser() user: any,
+  ) {
+    const companyId = this.assertTenantProfileAccess(user);
+    return this.companiesService.updateMyProfile(companyId, dto, user.id);
+  }
+
+  @Post('my-profile/reclassify')
+  @RequirePermission('MANAGE_COMPANY_PROFILE')
+  reclassifyMyCompanyDocuments(@GetUser() user: any) {
+    const companyId = this.assertTenantProfileAccess(user);
+    return this.companiesService.reclassifyDocumentsForCompany(companyId);
+  }
 
   @Post()
   create(

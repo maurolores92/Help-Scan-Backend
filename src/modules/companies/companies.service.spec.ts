@@ -357,4 +357,90 @@ describe('CompaniesService', () => {
       rmSync(tempRoot, { recursive: true, force: true });
     }
   });
+
+  it('actualiza Datos de la Empresa y reclasifica documentos existentes como EMITTED / RECEIVED', async () => {
+    const companyRecord: any = {
+      id: 4,
+      name: 'HelpCopies S.A.',
+      slug: 'helpcopies',
+      legalName: null,
+      tradeName: null,
+      taxId: null,
+      taxCondition: null,
+      email: null,
+      phone: null,
+      address: null,
+      toJSON: () => ({ ...companyRecord }),
+      update: jest.fn().mockImplementation(async (patch) => {
+        Object.assign(companyRecord, patch);
+        return companyRecord;
+      }),
+    };
+
+    const emittedDoc: any = {
+      id: 101,
+      issuerTaxId: '30-71234567-9',
+      recipientTaxId: '30-99887766-1',
+      fiscalDirection: 'UNKNOWN',
+      fiscalDirectionManual: false,
+      clientId: 12,
+      update: jest.fn().mockImplementation(async (patch) => Object.assign(emittedDoc, patch)),
+    };
+    const receivedDoc: any = {
+      id: 102,
+      issuerTaxId: '30-11223344-5',
+      recipientTaxId: '30712345679',
+      fiscalDirection: 'UNKNOWN',
+      fiscalDirectionManual: false,
+      clientId: 99,
+      update: jest.fn().mockImplementation(async (patch) => Object.assign(receivedDoc, patch)),
+    };
+
+    companyModelMock.findByPk
+      .mockResolvedValueOnce(companyRecord)
+      .mockResolvedValueOnce({
+        id: 4,
+        name: 'HelpCopies S.A.',
+        legalName: 'HELPCOPIES S.A.',
+        tradeName: 'HelpScan',
+        taxId: '30-71234567-9',
+        phone: '+54 11 4000-0000',
+        address: 'Av. Corrientes 1234',
+        email: 'facturacion@helpcopies.com',
+      })
+      .mockResolvedValueOnce(companyRecord);
+
+    sequelizeMock.models = {
+      Document: {
+        findAll: jest.fn().mockResolvedValue([emittedDoc, receivedDoc]),
+      },
+    };
+
+    const res = await service.updateMyProfile(
+      4,
+      {
+        legalName: 'HELPCOPIES S.A.',
+        tradeName: 'HelpScan',
+        taxId: '30-71234567-9',
+        phone: '+54 11 4000-0000',
+        address: 'Av. Corrientes 1234',
+        email: 'facturacion@helpcopies.com',
+      },
+      15,
+    );
+
+    expect(companyRecord.update).toHaveBeenCalledWith(
+      expect.objectContaining({
+        legalName: 'HELPCOPIES S.A.',
+        taxId: '30-71234567-9',
+      }),
+    );
+    expect(emittedDoc.fiscalDirection).toBe('EMITTED');
+    expect(receivedDoc.fiscalDirection).toBe('RECEIVED');
+    expect(receivedDoc.clientId).toBeNull();
+    expect(res.updatedCount).toBe(2);
+    expect(res.emittedCount).toBe(1);
+    expect(res.receivedCount).toBe(1);
+    expect(auditServiceMock.log).toHaveBeenCalled();
+  });
 });

@@ -3,8 +3,12 @@ import { InjectModel } from '@nestjs/sequelize';
 import { col, fn, Op } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
 import { Client } from './client.model';
-import { Document, DocumentStatus } from '../documents/document.model';
+import { Document, DocumentFiscalDirection, DocumentStatus } from '../documents/document.model';
 import { DocumentLink } from '../documents/models/document-link.model';
+import {
+  CompanyFiscalIdentity,
+  doesPartyMatchCompany,
+} from '../documents/helpers/document-direction.helper';
 import {
   computeDocumentBalanceSummary,
   computeSourceImputationSummary,
@@ -851,9 +855,15 @@ export class ClientsService {
       extractedData?: Record<string, any> | null;
       sourceDocumentName?: string | null;
       actorUserId?: number | null;
+      fiscalDirection?: DocumentFiscalDirection;
+      companyProfile?: CompanyFiscalIdentity | null;
     },
   ): Promise<Client | null> {
     if (!companyId || companyId <= 0) return null;
+
+    if (params.fiscalDirection === DocumentFiscalDirection.RECEIVED) {
+      return null;
+    }
 
     const rawName =
       cleanNullableString(params.recipientName) ||
@@ -896,6 +906,32 @@ export class ClientsService {
         'domicilio',
         'direccion',
       ]);
+
+    let resolvedCompanyProfile = params.companyProfile ?? null;
+    if (!resolvedCompanyProfile) {
+      const companyModel = this.clientModel?.sequelize?.models?.['Company'] as any;
+      if (companyModel && typeof companyModel.findByPk === 'function') {
+        resolvedCompanyProfile = await companyModel
+          .findByPk(companyId, {
+            attributes: ['id', 'name', 'legalName', 'tradeName', 'taxId', 'phone', 'address', 'email'],
+            raw: true,
+          })
+          .catch(() => null);
+      }
+    }
+
+    if (
+      resolvedCompanyProfile &&
+      doesPartyMatchCompany(resolvedCompanyProfile, {
+        name: rawName,
+        taxId: rawTaxId,
+        email: validEmail,
+        phone: rawPhone,
+        address: rawAddress,
+      })
+    ) {
+      return null;
+    }
 
     const normalizedDigits = normalizeTaxIdDigits(rawTaxId);
     const validDigits =

@@ -30,6 +30,18 @@ export const permissionsData = [
     description: 'Permite visualizar el panel de control y resumen operativo de la compañía',
     categoria: CategoriaPermiso.CORE,
   },
+  {
+    name: 'VIEW_COMPANY_PROFILE',
+    displayName: 'Ver Datos de la Empresa',
+    description: 'Permite visualizar la ficha fiscal y de contacto de la propia compañía',
+    categoria: CategoriaPermiso.CORE,
+  },
+  {
+    name: 'MANAGE_COMPANY_PROFILE',
+    displayName: 'Editar Datos de la Empresa',
+    description: 'Permite actualizar CUIT, razón social, teléfono y dirección de la empresa para clasificar comprobantes emitidos y recibidos',
+    categoria: CategoriaPermiso.CORE,
+  },
 
   // ==========================================
   // USUARIOS

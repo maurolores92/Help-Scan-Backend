@@ -1,5 +1,6 @@
 import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
 import { ClientsService, formatTaxIdDisplay } from './clients.service';
+import { DocumentFiscalDirection } from '../documents/document.model';
 
 describe('ClientsService', () => {
   const buildService = (overrides?: {
@@ -364,5 +365,32 @@ describe('ClientsService', () => {
     expect(issuerOnly.data).toHaveLength(1);
     expect(issuerOnly.data[0].id).toBe(2);
     expect(issuerOnly.data[0].clientRole).toBe('issuer');
+  });
+
+  it('evita crear o vincular a la propia empresa como Cliente en comprobantes recibidos o coincidentes', async () => {
+    const clientModel = {
+      findOne: jest.fn(),
+      create: jest.fn(),
+    };
+    const { service } = buildService({ clientModel });
+
+    const skippedByDirection = await service.resolveOrCreateClientForDocument(2, {
+      recipientName: 'Mi Empresa S.A.',
+      recipientTaxId: '30-71234567-9',
+      fiscalDirection: DocumentFiscalDirection.RECEIVED,
+    });
+    expect(skippedByDirection).toBeNull();
+
+    const skippedByIdentityMatch = await service.resolveOrCreateClientForDocument(2, {
+      recipientName: 'Mi Empresa S.A.',
+      recipientTaxId: '30-71234567-9',
+      companyProfile: {
+        id: 2,
+        name: 'Mi Empresa S.A.',
+        taxId: '30-71234567-9',
+      },
+    });
+    expect(skippedByIdentityMatch).toBeNull();
+    expect(clientModel.create).not.toHaveBeenCalled();
   });
 });

@@ -21,6 +21,7 @@ export const buildDocumentSearchWhere = (
   const {
     search,
     status,
+    fiscalDirection,
     paymentStatus,
     dueFilter,
     source,
@@ -41,6 +42,10 @@ export const buildDocumentSearchWhere = (
 
   if (status) {
     andConditions.push({ status });
+  }
+
+  if (fiscalDirection) {
+    andConditions.push({ fiscalDirection });
   }
 
   if (clientId) {

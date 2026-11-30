@@ -64,11 +64,25 @@ export class Company extends Model {
   declare legalName: string | null;
 
   @Column({
+    type: DataType.STRING(200),
+    allowNull: true,
+    field: 'trade_name',
+  })
+  declare tradeName: string | null;
+
+  @Column({
     type: DataType.STRING(50),
     allowNull: true,
     field: 'tax_id',
   })
   declare taxId: string | null;
+
+  @Column({
+    type: DataType.STRING(60),
+    allowNull: true,
+    field: 'tax_condition',
+  })
+  declare taxCondition: string | null;
 
   @Column({
     type: DataType.STRING(150),

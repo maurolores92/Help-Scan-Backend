@@ -1,6 +1,6 @@
 import { IsEnum, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
 import { Type } from 'class-transformer';
-import { DocumentPaymentStatus, DocumentSource, DocumentStatus } from '../document.model';
+import { DocumentFiscalDirection, DocumentPaymentStatus, DocumentSource, DocumentStatus } from '../document.model';
 
 export class QueryDocumentDto {
   @IsOptional()
@@ -10,6 +10,10 @@ export class QueryDocumentDto {
   @IsOptional()
   @IsEnum(DocumentStatus)
   status?: DocumentStatus;
+
+  @IsOptional()
+  @IsEnum(DocumentFiscalDirection)
+  fiscalDirection?: DocumentFiscalDirection;
 
   @IsOptional()
   @IsEnum(DocumentPaymentStatus)

@@ -1,10 +1,19 @@
 import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
 import { Op } from 'sequelize';
-import { Document, DocumentPaymentStatus, DocumentStatus } from '../document.model';
+import {
+  Document,
+  DocumentFiscalDirection,
+  DocumentPaymentStatus,
+  DocumentStatus,
+} from '../document.model';
 import { DocumentAiExtractorService } from './document-ai-extractor.service';
 import { DocumentFiscalChecksService } from './document-fiscal-checks.service';
 import { DocumentFormsService } from './document-forms.service';
+import {
+  classifyDocumentFiscalDirection,
+  CompanyFiscalIdentity,
+} from '../helpers/document-direction.helper';
 import {
   extractDiscountInputFromMetadata,
   resolveDefaultPaymentStatus,
@@ -254,25 +263,53 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
           ? doc.paymentStatus
           : (resolveDefaultPaymentStatus(extraction.documentType) as DocumentPaymentStatus);
 
-      const matchedClient = this.clientsService
-        ? await this.clientsService
-            .resolveOrCreateClientForDocument(doc.companyId, {
-              recipientName: extraction.recipientName,
-              recipientTaxId: extraction.recipientTaxId,
-              recipientEmail: extraction.recipientEmail,
-              recipientPhone: extraction.recipientPhone,
-              deliveryAddress: extraction.deliveryAddress,
-              responsiblePerson: extraction.responsiblePerson,
-              taxCondition: extraction.taxCondition,
-              paymentTerms: extraction.paymentTerms,
-              issuerTaxId: extraction.issuerTaxId,
-              rawText: extraction.rawText,
-              extractedData: extraction.extractedData,
-              sourceDocumentName: doc.originalName,
-              actorUserId: actorUserId ?? doc.userId ?? null,
-            })
-            .catch(() => null)
-        : null;
+      const companyModel = this.documentModel?.sequelize?.models?.['Company'] as any;
+      const companyProfile: CompanyFiscalIdentity | null =
+        companyModel && typeof companyModel.findByPk === 'function'
+          ? await companyModel
+              .findByPk(doc.companyId, {
+                attributes: ['id', 'name', 'legalName', 'tradeName', 'taxId', 'taxCondition', 'phone', 'address', 'email'],
+                raw: true,
+              })
+              .catch(() => null)
+          : null;
+
+      const resolvedDirection = doc.fiscalDirectionManual
+        ? doc.fiscalDirection
+        : classifyDocumentFiscalDirection(companyProfile, {
+            issuerName: extraction.issuerName,
+            issuerTaxId: extraction.issuerTaxId,
+            recipientName: extraction.recipientName,
+            recipientTaxId: extraction.recipientTaxId,
+            recipientPhone: extraction.recipientPhone,
+            recipientEmail: extraction.recipientEmail,
+            deliveryAddress: extraction.deliveryAddress,
+            extractedData: extraction.extractedData,
+            rawText: extraction.rawText,
+          });
+
+      const matchedClient =
+        this.clientsService && resolvedDirection !== DocumentFiscalDirection.RECEIVED
+          ? await this.clientsService
+              .resolveOrCreateClientForDocument(doc.companyId, {
+                recipientName: extraction.recipientName,
+                recipientTaxId: extraction.recipientTaxId,
+                recipientEmail: extraction.recipientEmail,
+                recipientPhone: extraction.recipientPhone,
+                deliveryAddress: extraction.deliveryAddress,
+                responsiblePerson: extraction.responsiblePerson,
+                taxCondition: extraction.taxCondition,
+                paymentTerms: extraction.paymentTerms,
+                issuerTaxId: extraction.issuerTaxId,
+                rawText: extraction.rawText,
+                extractedData: extraction.extractedData,
+                sourceDocumentName: doc.originalName,
+                actorUserId: actorUserId ?? doc.userId ?? null,
+                fiscalDirection: resolvedDirection,
+                companyProfile,
+              })
+              .catch(() => null)
+          : null;
 
       const resolvedForm = this.documentFormsService
         ? await this.documentFormsService
@@ -292,7 +329,11 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
       await doc.update({
         status: nextStatus,
         paymentStatus: defaultPaymentStatus,
-        clientId: matchedClient?.id ?? doc.clientId ?? null,
+        fiscalDirection: resolvedDirection,
+        clientId:
+          resolvedDirection === DocumentFiscalDirection.RECEIVED
+            ? null
+            : matchedClient?.id ?? doc.clientId ?? null,
         duplicateOfDocumentId: fiscalEval.duplicateOfDocumentId,
         validationWarnings: fiscalEval.validationWarnings,
         documentType: canonicalDocumentType,

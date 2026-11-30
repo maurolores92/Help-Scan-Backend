@@ -14,9 +14,16 @@ import {
   readDecryptedVaultFile,
   writeEncryptedVaultFile,
 } from '../../common/utils/vault-crypto.util';
-import { Document, DocumentPaymentStatus, DocumentSource, DocumentStatus } from './document.model';
+import {
+  Document,
+  DocumentFiscalDirection,
+  DocumentPaymentStatus,
+  DocumentSource,
+  DocumentStatus,
+} from './document.model';
 import { DocumentFormRecord } from './models/document-form-record.model';
 import { DocumentFormsService } from './services/document-forms.service';
+import { classifyDocumentFiscalDirection } from './helpers/document-direction.helper';
 import { QueryDocumentDto } from './dto/query-document.dto';
 import { ValidateDocumentDto } from './dto/validate-document.dto';
 import { RejectDocumentDto } from './dto/reject-document.dto';
@@ -505,6 +512,37 @@ export class DocumentsService {
     updatePayload.duplicateOfDocumentId = fiscalEval.duplicateOfDocumentId;
     updatePayload.validationWarnings = fiscalEval.validationWarnings;
 
+    const companyModel = this.documentModel?.sequelize?.models?.['Company'] as any;
+    const companyProfile =
+      companyModel && typeof companyModel.findByPk === 'function'
+        ? await companyModel
+            .findByPk(doc.companyId, {
+              attributes: ['id', 'name', 'legalName', 'tradeName', 'taxId', 'taxCondition', 'phone', 'address', 'email'],
+              raw: true,
+            })
+            .catch(() => null)
+        : null;
+
+    if (dto.fiscalDirection !== undefined) {
+      updatePayload.fiscalDirection = dto.fiscalDirection;
+      updatePayload.fiscalDirectionManual = true;
+    } else if (!doc.fiscalDirectionManual && companyProfile) {
+      updatePayload.fiscalDirection = classifyDocumentFiscalDirection(companyProfile, {
+        issuerName: updatePayload.issuerName ?? doc.issuerName,
+        issuerTaxId: updatePayload.issuerTaxId ?? doc.issuerTaxId,
+        recipientName: updatePayload.recipientName ?? doc.recipientName,
+        recipientTaxId: updatePayload.recipientTaxId ?? doc.recipientTaxId,
+        recipientPhone: updatePayload.recipientPhone ?? doc.recipientPhone,
+        recipientEmail: updatePayload.recipientEmail ?? doc.recipientEmail,
+        deliveryAddress: updatePayload.deliveryAddress ?? doc.deliveryAddress,
+        extractedData: updatePayload.extractedData ?? doc.extractedData,
+        rawText: doc.rawText,
+      });
+    }
+
+    const effectiveDirection =
+      updatePayload.fiscalDirection ?? doc.fiscalDirection ?? DocumentFiscalDirection.UNKNOWN;
+
     if (dto.clientId !== undefined) {
       if (dto.clientId === null) {
         updatePayload.clientId = null;
@@ -514,6 +552,8 @@ export class DocumentsService {
         }
         updatePayload.clientId = dto.clientId;
       }
+    } else if (effectiveDirection === DocumentFiscalDirection.RECEIVED) {
+      updatePayload.clientId = null;
     } else if (
       this.clientsService &&
       (dto.recipientTaxId !== undefined || dto.recipientName !== undefined || dto.issuerTaxId !== undefined || !doc.clientId)
@@ -533,6 +573,8 @@ export class DocumentsService {
           extractedData: updatePayload.extractedData ?? doc.extractedData,
           sourceDocumentName: doc.originalName,
           actorUserId: userId,
+          fiscalDirection: effectiveDirection,
+          companyProfile,
         })
         .catch(() => null);
       if (matchedClient) {

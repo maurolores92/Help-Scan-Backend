@@ -40,6 +40,12 @@ export enum DocumentPaymentStatus {
   NOT_APPLICABLE = 'NOT_APPLICABLE',
 }
 
+export enum DocumentFiscalDirection {
+  EMITTED = 'EMITTED',
+  RECEIVED = 'RECEIVED',
+  UNKNOWN = 'UNKNOWN',
+}
+
 export interface DocumentValidationWarning {
   code: 'DUPLICATE_FISCAL' | 'AMOUNT_MISMATCH' | 'INVALID_CUIT';
   severity: 'warning' | 'error';
@@ -553,6 +559,22 @@ export class Document extends Model {
     field: 'duplicate_of_document_id',
   })
   declare duplicateOfDocumentId: number | null;
+
+  @Column({
+    type: DataType.STRING(20),
+    allowNull: false,
+    defaultValue: DocumentFiscalDirection.UNKNOWN,
+    field: 'fiscal_direction',
+  })
+  declare fiscalDirection: DocumentFiscalDirection;
+
+  @Column({
+    type: DataType.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    field: 'fiscal_direction_manual',
+  })
+  declare fiscalDirectionManual: boolean;
 
   @ForeignKey(() => Client)
   @Column({

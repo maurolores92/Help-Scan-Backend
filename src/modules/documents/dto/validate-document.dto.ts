@@ -9,9 +9,13 @@ import {
   MaxLength,
 } from 'class-validator';
 import { Type } from 'class-transformer';
-import { DocumentPaymentStatus } from '../document.model';
+import { DocumentFiscalDirection, DocumentPaymentStatus } from '../document.model';
 
 export class ValidateDocumentDto {
+  @IsOptional()
+  @IsEnum(DocumentFiscalDirection)
+  fiscalDirection?: DocumentFiscalDirection;
+
   @IsOptional()
   @IsString()
   @MaxLength(80)

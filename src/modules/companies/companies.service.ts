@@ -11,7 +11,10 @@ import { Sequelize } from 'sequelize-typescript';
 import { Company, CompanyStatus } from './company.model';
 import { CreateCompanyDto } from './dto/create-company.dto';
 import { UpdateCompanyDto } from './dto/update-company.dto';
+import { UpdateMyCompanyProfileDto } from './dto/update-my-company-profile.dto';
 import { QueryCompanyDto } from './dto/query-company.dto';
+import { classifyDocumentFiscalDirection } from '../documents/helpers/document-direction.helper';
+import { DocumentFiscalDirection } from '../documents/document.model';
 import { Users, UserStatus } from '../users/users.model';
 import { Role } from '../role/role.model';
 import { AuditService } from '../audit/audit.service';
@@ -510,5 +513,149 @@ export class CompaniesService {
       { status: UserStatus.INACTIVE },
       { where: { companyId }, transaction },
     );
+  }
+
+  async getMyProfile(companyId: number) {
+    const company = await this.companyModel.findByPk(companyId, {
+      attributes: [
+        'id',
+        'name',
+        'slug',
+        'legalName',
+        'tradeName',
+        'taxId',
+        'taxCondition',
+        'email',
+        'phone',
+        'address',
+        'logo',
+        'status',
+        'createdAt',
+        'updatedAt',
+      ],
+    });
+    if (!company) {
+      throw new NotFoundException(`Compañía #${companyId} no encontrada`);
+    }
+    return company;
+  }
+
+  async updateMyProfile(
+    companyId: number,
+    dto: UpdateMyCompanyProfileDto,
+    actorUserId?: number,
+  ) {
+    const company = await this.findById(companyId);
+    const prevData = company.toJSON();
+
+    const cleanOrNull = (val?: string | null) => {
+      if (val === undefined) return undefined;
+      const trimmed = String(val ?? '').trim();
+      return trimmed.length > 0 ? trimmed : null;
+    };
+
+    const patch: Record<string, any> = {};
+    if (dto.name !== undefined && dto.name.trim()) patch.name = dto.name.trim();
+    if (dto.legalName !== undefined) patch.legalName = cleanOrNull(dto.legalName);
+    if (dto.tradeName !== undefined) patch.tradeName = cleanOrNull(dto.tradeName);
+    if (dto.taxId !== undefined) patch.taxId = cleanOrNull(dto.taxId);
+    if (dto.taxCondition !== undefined) patch.taxCondition = cleanOrNull(dto.taxCondition);
+    if (dto.email !== undefined) patch.email = cleanOrNull(dto.email);
+    if (dto.phone !== undefined) patch.phone = cleanOrNull(dto.phone);
+    if (dto.address !== undefined) patch.address = cleanOrNull(dto.address);
+
+    await company.update(patch);
+
+    await this.auditService.log({
+      action: AuditAction.UPDATE,
+      entity: 'Company',
+      entityId: company.id,
+      companyId: company.id,
+      userId: actorUserId,
+      payload: { previous: prevData, updated: company.toJSON() },
+      description: `Actualizó los Datos de la Empresa '${company.name}' (CUIT: ${company.taxId || 'sin definir'})`,
+    });
+
+    const reclassifySummary = await this.reclassifyDocumentsForCompany(company.id);
+
+    return {
+      profile: await this.getMyProfile(company.id),
+      ...reclassifySummary,
+    };
+  }
+
+  async reclassifyDocumentsForCompany(companyId: number): Promise<{
+    scannedCount: number;
+    updatedCount: number;
+    emittedCount: number;
+    receivedCount: number;
+    unknownCount: number;
+  }> {
+    const company = await this.companyModel.findByPk(companyId, {
+      attributes: ['id', 'name', 'legalName', 'tradeName', 'taxId', 'taxCondition', 'phone', 'address', 'email'],
+      raw: true,
+    });
+    if (!company) {
+      throw new NotFoundException(`Compañía #${companyId} no encontrada`);
+    }
+
+    const docModel = this.sequelize?.models?.['Document'] as any;
+    if (!docModel || typeof docModel.findAll !== 'function') {
+      return { scannedCount: 0, updatedCount: 0, emittedCount: 0, receivedCount: 0, unknownCount: 0 };
+    }
+
+    const docs = await docModel.findAll({
+      where: { companyId },
+      attributes: [
+        'id',
+        'issuerName',
+        'issuerTaxId',
+        'recipientName',
+        'recipientTaxId',
+        'recipientPhone',
+        'recipientEmail',
+        'deliveryAddress',
+        'extractedData',
+        'rawText',
+        'fiscalDirection',
+        'fiscalDirectionManual',
+        'clientId',
+      ],
+    });
+
+    let updatedCount = 0;
+    let emittedCount = 0;
+    let receivedCount = 0;
+    let unknownCount = 0;
+
+    for (const doc of docs) {
+      let effectiveDirection: DocumentFiscalDirection =
+        doc.fiscalDirection || DocumentFiscalDirection.UNKNOWN;
+
+      if (!doc.fiscalDirectionManual) {
+        effectiveDirection = classifyDocumentFiscalDirection(company, doc);
+        const shouldClearSelfClient =
+          effectiveDirection === DocumentFiscalDirection.RECEIVED && doc.clientId !== null;
+        if (effectiveDirection !== doc.fiscalDirection || shouldClearSelfClient) {
+          await doc.update({
+            fiscalDirection: effectiveDirection,
+            ...(shouldClearSelfClient ? { clientId: null } : {}),
+          });
+          updatedCount++;
+        }
+      }
+
+      if (effectiveDirection === DocumentFiscalDirection.EMITTED) emittedCount++;
+      else if (effectiveDirection === DocumentFiscalDirection.RECEIVED) receivedCount++;
+      else unknownCount++;
+    }
+
+    return {
+      scannedCount: docs.length,
+      updatedCount,
+      emittedCount,
+      receivedCount,
+      unknownCount,
+    };
   }
 }
