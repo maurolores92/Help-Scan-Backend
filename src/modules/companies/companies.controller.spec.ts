@@ -71,22 +71,34 @@ describe('CompaniesController Route Mapping', () => {
       METHOD_METADATA,
       controller.update,
     );
-    const pathMetadata = Reflect.getMetadata(
-      PATH_METADATA,
-      controller.update,
-    );
+    const pathMetadata = Reflect.getMetadata(PATH_METADATA, controller.update);
 
     expect(methodMetadata).toBe(RequestMethod.PATCH);
     expect(pathMetadata).toBe(':id');
   });
 
   it('changeStatus debe invocar companiesService.changeStatus con los parámetros correctos', async () => {
-    const superAdminUser = { id: 1, username: 'superadmin', role: 'superadmin' };
-    companiesServiceMock.changeStatus.mockResolvedValueOnce({ id: 2, status: CompanyStatus.ACTIVE });
+    const superAdminUser = {
+      id: 1,
+      username: 'superadmin',
+      role: 'superadmin',
+    };
+    companiesServiceMock.changeStatus.mockResolvedValueOnce({
+      id: 2,
+      status: CompanyStatus.ACTIVE,
+    });
 
-    const result = await controller.changeStatus(2, CompanyStatus.ACTIVE, superAdminUser);
+    const result = await controller.changeStatus(
+      2,
+      CompanyStatus.ACTIVE,
+      superAdminUser,
+    );
 
-    expect(companiesServiceMock.changeStatus).toHaveBeenCalledWith(2, CompanyStatus.ACTIVE, 1);
+    expect(companiesServiceMock.changeStatus).toHaveBeenCalledWith(
+      2,
+      CompanyStatus.ACTIVE,
+      1,
+    );
     expect(result).toEqual({ id: 2, status: CompanyStatus.ACTIVE });
   });
 });

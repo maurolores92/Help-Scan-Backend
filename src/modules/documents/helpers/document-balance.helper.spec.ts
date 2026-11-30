@@ -26,7 +26,9 @@ describe('document-balance.helper', () => {
     expect(summary.paidAmount).toBe(40000);
     expect(summary.remainingBalance).toBe(60000);
     expect(summary.overpaidAmount).toBe(0);
-    expect(summary.derivedPaymentStatus).toBe(DocumentPaymentStatus.PARTIALLY_PAID);
+    expect(summary.derivedPaymentStatus).toBe(
+      DocumentPaymentStatus.PARTIALLY_PAID,
+    );
   });
 
   it('aplica Nota de Crédito y Nota de Débito antes de evaluar saldo y pasa a PAID dentro de tolerancia', () => {
@@ -95,7 +97,9 @@ describe('document-balance.helper', () => {
     });
 
     expect(summary.isTrackable).toBe(false);
-    expect(summary.derivedPaymentStatus).toBe(DocumentPaymentStatus.NOT_APPLICABLE);
+    expect(summary.derivedPaymentStatus).toBe(
+      DocumentPaymentStatus.NOT_APPLICABLE,
+    );
   });
 
   it('calcula cuánto falta imputar en un recibo con imputaciones parciales', () => {

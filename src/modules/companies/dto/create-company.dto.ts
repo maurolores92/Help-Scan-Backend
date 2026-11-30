@@ -80,28 +80,38 @@ export class CreateCompanyDto {
   @ValidateIf((_, val) => val !== null)
   @Type(() => Number)
   @IsInt()
-  @Min(1, { message: 'El límite de usuarios debe ser al menos 1 o null (ilimitado)' })
+  @Min(1, {
+    message: 'El límite de usuarios debe ser al menos 1 o null (ilimitado)',
+  })
   maxUsers?: number | null;
 
   @IsOptional()
   @ValidateIf((_, val) => val !== null)
   @Type(() => Number)
   @IsInt()
-  @Min(1, { message: 'El límite de hojas/páginas debe ser al menos 1 o null (ilimitado)' })
+  @Min(1, {
+    message:
+      'El límite de hojas/páginas debe ser al menos 1 o null (ilimitado)',
+  })
   maxPages?: number | null;
 
   @IsOptional()
   @ValidateIf((_, val) => val !== null)
   @Type(() => Number)
   @IsInt()
-  @Min(1, { message: 'El límite de documentos debe ser al menos 1 o null (ilimitado)' })
+  @Min(1, {
+    message: 'El límite de documentos debe ser al menos 1 o null (ilimitado)',
+  })
   maxDocuments?: number | null;
 
   @IsOptional()
   @ValidateIf((_, val) => val !== null)
   @Type(() => Number)
   @IsInt()
-  @Min(1, { message: 'El límite de almacenamiento debe ser al menos 1 MB o null (ilimitado)' })
+  @Min(1, {
+    message:
+      'El límite de almacenamiento debe ser al menos 1 MB o null (ilimitado)',
+  })
   maxStorageMb?: number | null;
 
   @IsOptional()
@@ -147,6 +157,8 @@ export class CreateCompanyDto {
 
   @IsOptional()
   @IsString()
-  @MinLength(6, { message: 'La contraseña del administrador debe tener al menos 6 caracteres' })
+  @MinLength(6, {
+    message: 'La contraseña del administrador debe tener al menos 6 caracteres',
+  })
   adminPassword?: string;
 }

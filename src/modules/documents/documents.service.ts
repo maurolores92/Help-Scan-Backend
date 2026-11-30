@@ -40,6 +40,7 @@ import { Company } from '../companies/company.model';
 import { Client } from '../clients/client.model';
 import { Users } from '../users/users.model';
 import { ClientsService } from '../clients/clients.service';
+import { SupplierRegistryService } from '../clients/services/supplier-registry.service';
 import { TenantQuotasService } from '../plans/services/tenant-quotas.service';
 import {
   assertValidPdfUpload,
@@ -73,6 +74,7 @@ export class DocumentsService {
     @Optional() private readonly clientsService?: ClientsService,
     @Optional() private readonly documentFormsService?: DocumentFormsService,
     @Optional() private readonly documentLinksService?: DocumentLinksService,
+    @Optional() private readonly supplierRegistry?: SupplierRegistryService,
   ) {}
 
   private assertValidCompanyScope(companyId?: number | null): number {
@@ -91,7 +93,8 @@ export class DocumentsService {
 
   async getCompanyQueueStatus(companyId: number) {
     const scopedCompanyId = this.assertValidCompanyScope(companyId);
-    const snapshot = await this.processingQueue.getCompanyQueueSnapshot(scopedCompanyId);
+    const snapshot =
+      await this.processingQueue.getCompanyQueueSnapshot(scopedCompanyId);
     const uploadStatus = this.uploadQueue.getStatus();
     return {
       ...uploadStatus,
@@ -102,7 +105,14 @@ export class DocumentsService {
 
   async uploadFromApp(
     file: Express.Multer.File,
-    user: { id: number; companyId: number; role?: string; username?: string; name?: string; lastName?: string },
+    user: {
+      id: number;
+      companyId: number;
+      role?: string;
+      username?: string;
+      name?: string;
+      lastName?: string;
+    },
   ): Promise<Document> {
     if (isPlatformSuperAdmin(user)) {
       throw new ForbiddenException(
@@ -111,7 +121,9 @@ export class DocumentsService {
     }
 
     if (!user.companyId || user.companyId <= 0) {
-      throw new BadRequestException('El usuario no posee una compañía asignada');
+      throw new BadRequestException(
+        'El usuario no posee una compañía asignada',
+      );
     }
 
     assertValidPdfUpload(file);
@@ -151,7 +163,11 @@ export class DocumentsService {
           );
         }
 
-        writeEncryptedVaultFile(target.fullPhysicalPath, file.buffer, user.companyId);
+        writeEncryptedVaultFile(
+          target.fullPhysicalPath,
+          file.buffer,
+          user.companyId,
+        );
 
         const document = await this.documentModel.create({
           companyId: user.companyId,
@@ -168,7 +184,10 @@ export class DocumentsService {
         } as never);
 
         // Odómetro acumulativo estricto: suma hojas y jamás disminuye al borrar
-        await this.tenantQuotasService.recordPagesUploaded(user.companyId, pageCount);
+        await this.tenantQuotasService.recordPagesUploaded(
+          user.companyId,
+          pageCount,
+        );
 
         await this.auditService.log({
           action: AuditAction.UPLOAD,
@@ -205,7 +224,14 @@ export class DocumentsService {
 
   async uploadMultipleFromApp(
     files: Express.Multer.File[],
-    user: { id: number; companyId: number; role?: string; username?: string; name?: string; lastName?: string },
+    user: {
+      id: number;
+      companyId: number;
+      role?: string;
+      username?: string;
+      name?: string;
+      lastName?: string;
+    },
   ) {
     if (!files || files.length === 0) {
       throw new BadRequestException('No se han enviado archivos para subir');
@@ -306,7 +332,11 @@ export class DocumentsService {
           pageCount,
         );
 
-        writeEncryptedVaultFile(target.fullPhysicalPath, params.buffer, companyId);
+        writeEncryptedVaultFile(
+          target.fullPhysicalPath,
+          params.buffer,
+          companyId,
+        );
 
         const document = await this.documentModel.create({
           companyId,
@@ -323,7 +353,10 @@ export class DocumentsService {
           fileHash: target.fileHash,
         } as never);
 
-        await this.tenantQuotasService.recordPagesUploaded(companyId, pageCount);
+        await this.tenantQuotasService.recordPagesUploaded(
+          companyId,
+          pageCount,
+        );
 
         await this.auditService.log({
           action: AuditAction.UPLOAD,
@@ -355,7 +388,10 @@ export class DocumentsService {
           extraData: { documentId: document.id, link: '/documents' },
         });
 
-        this.processingQueue.enqueue(document.id, params.actorUserId ?? undefined);
+        this.processingQueue.enqueue(
+          document.id,
+          params.actorUserId ?? undefined,
+        );
         void this.processingQueue.emitCompanyQueueSnapshot?.(companyId);
 
         return { document, isDuplicate: false };
@@ -365,7 +401,10 @@ export class DocumentsService {
 
   async scanFtpFolder(companyId: number, actorUserId?: number) {
     const scopedCompanyId = this.assertValidCompanyScope(companyId);
-    return this.inboxWatcherService.scanTenantInbox(scopedCompanyId, actorUserId);
+    return this.inboxWatcherService.scanTenantInbox(
+      scopedCompanyId,
+      actorUserId,
+    );
   }
 
   async getFacets(companyId: number) {
@@ -378,14 +417,18 @@ export class DocumentsService {
         group: ['documentType'],
         order: [[fn('COUNT', col('id')), 'DESC']],
         raw: true,
-      }) as unknown as Promise<Array<{ documentType: string; count: string | number }>>,
+      }) as unknown as Promise<
+        Array<{ documentType: string; count: string | number }>
+      >,
 
       this.documentModel.findAll({
         attributes: ['status', [fn('COUNT', col('id')), 'count']],
         where: { companyId: scopedCompanyId },
         group: ['status'],
         raw: true,
-      }) as unknown as Promise<Array<{ status: string; count: string | number }>>,
+      }) as unknown as Promise<
+        Array<{ status: string; count: string | number }>
+      >,
 
       this.documentModel.findAll({
         attributes: ['department', [fn('COUNT', col('id')), 'count']],
@@ -394,7 +437,9 @@ export class DocumentsService {
         order: [[fn('COUNT', col('id')), 'DESC']],
         limit: 15,
         raw: true,
-      }) as unknown as Promise<Array<{ department: string; count: string | number }>>,
+      }) as unknown as Promise<
+        Array<{ department: string; count: string | number }>
+      >,
     ]);
 
     return {
@@ -424,51 +469,78 @@ export class DocumentsService {
       validatedAt: new Date(),
     };
 
-    if (dto.documentType !== undefined) updatePayload.documentType = dto.documentType;
-    if (dto.documentNumber !== undefined) updatePayload.documentNumber = dto.documentNumber;
-    if (dto.documentDate !== undefined) updatePayload.documentDate = dto.documentDate;
+    if (dto.documentType !== undefined)
+      updatePayload.documentType = dto.documentType;
+    if (dto.documentNumber !== undefined)
+      updatePayload.documentNumber = dto.documentNumber;
+    if (dto.documentDate !== undefined)
+      updatePayload.documentDate = dto.documentDate;
     if (dto.dueDate !== undefined) updatePayload.dueDate = dto.dueDate;
     if (dto.issuerName !== undefined) updatePayload.issuerName = dto.issuerName;
-    if (dto.issuerTaxId !== undefined) updatePayload.issuerTaxId = dto.issuerTaxId;
-    if (dto.recipientName !== undefined) updatePayload.recipientName = dto.recipientName;
-    if (dto.recipientTaxId !== undefined) updatePayload.recipientTaxId = dto.recipientTaxId;
-    if (dto.recipientPhone !== undefined) updatePayload.recipientPhone = dto.recipientPhone;
-    if (dto.recipientEmail !== undefined) updatePayload.recipientEmail = dto.recipientEmail;
-    if (dto.deliveryAddress !== undefined) updatePayload.deliveryAddress = dto.deliveryAddress;
-    if (dto.responsiblePerson !== undefined) updatePayload.responsiblePerson = dto.responsiblePerson;
+    if (dto.issuerTaxId !== undefined)
+      updatePayload.issuerTaxId = dto.issuerTaxId;
+    if (dto.recipientName !== undefined)
+      updatePayload.recipientName = dto.recipientName;
+    if (dto.recipientTaxId !== undefined)
+      updatePayload.recipientTaxId = dto.recipientTaxId;
+    if (dto.recipientPhone !== undefined)
+      updatePayload.recipientPhone = dto.recipientPhone;
+    if (dto.recipientEmail !== undefined)
+      updatePayload.recipientEmail = dto.recipientEmail;
+    if (dto.deliveryAddress !== undefined)
+      updatePayload.deliveryAddress = dto.deliveryAddress;
+    if (dto.responsiblePerson !== undefined)
+      updatePayload.responsiblePerson = dto.responsiblePerson;
     if (dto.currency !== undefined) updatePayload.currency = dto.currency;
     if (dto.netAmount !== undefined) updatePayload.netAmount = dto.netAmount;
     if (dto.taxAmount !== undefined) updatePayload.taxAmount = dto.taxAmount;
-    if (dto.totalAmount !== undefined) updatePayload.totalAmount = dto.totalAmount;
-    if (dto.paymentTerms !== undefined) updatePayload.paymentTerms = dto.paymentTerms;
-    if (dto.paymentMethod !== undefined) updatePayload.paymentMethod = dto.paymentMethod;
-    if (dto.referenceNumber !== undefined) updatePayload.referenceNumber = dto.referenceNumber;
+    if (dto.totalAmount !== undefined)
+      updatePayload.totalAmount = dto.totalAmount;
+    if (dto.paymentTerms !== undefined)
+      updatePayload.paymentTerms = dto.paymentTerms;
+    if (dto.paymentMethod !== undefined)
+      updatePayload.paymentMethod = dto.paymentMethod;
+    if (dto.referenceNumber !== undefined)
+      updatePayload.referenceNumber = dto.referenceNumber;
     if (dto.cae !== undefined) updatePayload.cae = dto.cae;
-    if (dto.taxCondition !== undefined) updatePayload.taxCondition = dto.taxCondition;
-    if (dto.documentLetter !== undefined) updatePayload.documentLetter = dto.documentLetter;
-    if (dto.pointOfSale !== undefined) updatePayload.pointOfSale = dto.pointOfSale;
+    if (dto.taxCondition !== undefined)
+      updatePayload.taxCondition = dto.taxCondition;
+    if (dto.documentLetter !== undefined)
+      updatePayload.documentLetter = dto.documentLetter;
+    if (dto.pointOfSale !== undefined)
+      updatePayload.pointOfSale = dto.pointOfSale;
     if (dto.caeDueDate !== undefined) updatePayload.caeDueDate = dto.caeDueDate;
-    if (dto.purchaseOrderNumber !== undefined) updatePayload.purchaseOrderNumber = dto.purchaseOrderNumber;
-    if (dto.exemptAmount !== undefined) updatePayload.exemptAmount = dto.exemptAmount;
-    if (dto.otherTaxesAmount !== undefined) updatePayload.otherTaxesAmount = dto.otherTaxesAmount;
-    if (dto.carrierName !== undefined) updatePayload.carrierName = dto.carrierName;
+    if (dto.purchaseOrderNumber !== undefined)
+      updatePayload.purchaseOrderNumber = dto.purchaseOrderNumber;
+    if (dto.exemptAmount !== undefined)
+      updatePayload.exemptAmount = dto.exemptAmount;
+    if (dto.otherTaxesAmount !== undefined)
+      updatePayload.otherTaxesAmount = dto.otherTaxesAmount;
+    if (dto.carrierName !== undefined)
+      updatePayload.carrierName = dto.carrierName;
     if (dto.department !== undefined) updatePayload.department = dto.department;
     if (dto.branch !== undefined) updatePayload.branch = dto.branch;
     if (dto.period !== undefined) updatePayload.period = dto.period;
     if (dto.summary !== undefined) updatePayload.summary = dto.summary;
     if (dto.tags !== undefined) updatePayload.tags = dto.tags;
-    if (dto.validationNotes !== undefined) updatePayload.validationNotes = dto.validationNotes;
+    if (dto.validationNotes !== undefined)
+      updatePayload.validationNotes = dto.validationNotes;
     if (dto.paymentStatus !== undefined) {
       updatePayload.paymentStatus = dto.paymentStatus;
       if (dto.paymentStatus === DocumentPaymentStatus.PAID) {
-        updatePayload.paidAt = dto.paidAt || doc.paidAt || new Date().toISOString().slice(0, 10);
-      } else if (dto.paymentStatus === DocumentPaymentStatus.PENDING || dto.paymentStatus === DocumentPaymentStatus.NOT_APPLICABLE) {
+        updatePayload.paidAt =
+          dto.paidAt || doc.paidAt || new Date().toISOString().slice(0, 10);
+      } else if (
+        dto.paymentStatus === DocumentPaymentStatus.PENDING ||
+        dto.paymentStatus === DocumentPaymentStatus.NOT_APPLICABLE
+      ) {
         updatePayload.paidAt = null;
       }
     } else if (dto.paidAt !== undefined) {
       updatePayload.paidAt = dto.paidAt;
     }
-    if (dto.paymentReference !== undefined) updatePayload.paymentReference = dto.paymentReference;
+    if (dto.paymentReference !== undefined)
+      updatePayload.paymentReference = dto.paymentReference;
     if (dto.items !== undefined) {
       updatePayload.items = dto.items;
       updatePayload.extractedData = {
@@ -507,7 +579,8 @@ export class DocumentsService {
         netAmount: updatePayload.netAmount ?? doc.netAmount,
         taxAmount: updatePayload.taxAmount ?? doc.taxAmount,
         exemptAmount: updatePayload.exemptAmount ?? doc.exemptAmount,
-        otherTaxesAmount: updatePayload.otherTaxesAmount ?? doc.otherTaxesAmount,
+        otherTaxesAmount:
+          updatePayload.otherTaxesAmount ?? doc.otherTaxesAmount,
         ...discountMeta,
         totalAmount: updatePayload.totalAmount ?? doc.totalAmount,
       },
@@ -516,12 +589,24 @@ export class DocumentsService {
     updatePayload.duplicateOfDocumentId = fiscalEval.duplicateOfDocumentId;
     updatePayload.validationWarnings = fiscalEval.validationWarnings;
 
-    const companyModel = this.documentModel?.sequelize?.models?.['Company'] as any;
+    const companyModel = this.documentModel?.sequelize?.models?.[
+      'Company'
+    ] as any;
     const companyProfile =
       companyModel && typeof companyModel.findByPk === 'function'
         ? await companyModel
             .findByPk(doc.companyId, {
-              attributes: ['id', 'name', 'legalName', 'tradeName', 'taxId', 'taxCondition', 'phone', 'address', 'email'],
+              attributes: [
+                'id',
+                'name',
+                'legalName',
+                'tradeName',
+                'taxId',
+                'taxCondition',
+                'phone',
+                'address',
+                'email',
+              ],
               raw: true,
             })
             .catch(() => null)
@@ -531,26 +616,34 @@ export class DocumentsService {
       updatePayload.fiscalDirection = dto.fiscalDirection;
       updatePayload.fiscalDirectionManual = true;
     } else if (!doc.fiscalDirectionManual && companyProfile) {
-      updatePayload.fiscalDirection = classifyDocumentFiscalDirection(companyProfile, {
-        issuerName: updatePayload.issuerName ?? doc.issuerName,
-        issuerTaxId: updatePayload.issuerTaxId ?? doc.issuerTaxId,
-        recipientName: updatePayload.recipientName ?? doc.recipientName,
-        recipientTaxId: updatePayload.recipientTaxId ?? doc.recipientTaxId,
-        recipientPhone: updatePayload.recipientPhone ?? doc.recipientPhone,
-        recipientEmail: updatePayload.recipientEmail ?? doc.recipientEmail,
-        deliveryAddress: updatePayload.deliveryAddress ?? doc.deliveryAddress,
-        extractedData: updatePayload.extractedData ?? doc.extractedData,
-        rawText: doc.rawText,
-      });
+      updatePayload.fiscalDirection = classifyDocumentFiscalDirection(
+        companyProfile,
+        {
+          issuerName: updatePayload.issuerName ?? doc.issuerName,
+          issuerTaxId: updatePayload.issuerTaxId ?? doc.issuerTaxId,
+          recipientName: updatePayload.recipientName ?? doc.recipientName,
+          recipientTaxId: updatePayload.recipientTaxId ?? doc.recipientTaxId,
+          recipientPhone: updatePayload.recipientPhone ?? doc.recipientPhone,
+          recipientEmail: updatePayload.recipientEmail ?? doc.recipientEmail,
+          deliveryAddress: updatePayload.deliveryAddress ?? doc.deliveryAddress,
+          extractedData: updatePayload.extractedData ?? doc.extractedData,
+          rawText: doc.rawText,
+        },
+      );
     }
 
     const effectiveDirection =
-      updatePayload.fiscalDirection ?? doc.fiscalDirection ?? DocumentFiscalDirection.UNKNOWN;
+      updatePayload.fiscalDirection ??
+      doc.fiscalDirection ??
+      DocumentFiscalDirection.UNKNOWN;
 
     let resolvedFormSchema: any = null;
     if (this.documentFormsService) {
       resolvedFormSchema = await this.documentFormsService
-        .resolveFormByDocumentType(doc.companyId, dto.documentType ?? doc.documentType)
+        .resolveFormByDocumentType(
+          doc.companyId,
+          dto.documentType ?? doc.documentType,
+        )
         .catch(() => null);
       if (resolvedFormSchema && dto.documentType !== undefined) {
         updatePayload.documentType = resolvedFormSchema.code;
@@ -558,7 +651,9 @@ export class DocumentsService {
     }
 
     const effectiveDocType =
-      resolvedFormSchema?.code || updatePayload.documentType || doc.documentType;
+      resolvedFormSchema?.code ||
+      updatePayload.documentType ||
+      doc.documentType;
 
     const clientResolution = resolveClientPartyForDocument({
       documentType: effectiveDocType,
@@ -570,7 +665,8 @@ export class DocumentsService {
       recipientEmail: updatePayload.recipientEmail ?? doc.recipientEmail,
       recipientPhone: updatePayload.recipientPhone ?? doc.recipientPhone,
       deliveryAddress: updatePayload.deliveryAddress ?? doc.deliveryAddress,
-      responsiblePerson: updatePayload.responsiblePerson ?? doc.responsiblePerson,
+      responsiblePerson:
+        updatePayload.responsiblePerson ?? doc.responsiblePerson,
       taxCondition: updatePayload.taxCondition ?? doc.taxCondition,
       paymentTerms: updatePayload.paymentTerms ?? doc.paymentTerms,
       extractedData: updatePayload.extractedData ?? doc.extractedData,
@@ -590,7 +686,12 @@ export class DocumentsService {
     } else if (
       this.clientsService &&
       clientResolution.party &&
-      (dto.recipientTaxId !== undefined || dto.recipientName !== undefined || dto.issuerTaxId !== undefined || dto.issuerName !== undefined || dto.fiscalDirection !== undefined || !doc.clientId)
+      (dto.recipientTaxId !== undefined ||
+        dto.recipientName !== undefined ||
+        dto.issuerTaxId !== undefined ||
+        dto.issuerName !== undefined ||
+        dto.fiscalDirection !== undefined ||
+        !doc.clientId)
     ) {
       const matchedClient = await this.clientsService
         .resolveOrCreateClientForDocument(doc.companyId, {
@@ -609,19 +710,52 @@ export class DocumentsService {
       }
     }
 
+    if (this.supplierRegistry) {
+      updatePayload.supplierId = await this.supplierRegistry
+        .resolveSupplierIdForDocument(
+          doc.companyId,
+          {
+            documentType: effectiveDocType,
+            fiscalDirection: effectiveDirection,
+            issuerName: updatePayload.issuerName ?? doc.issuerName,
+            issuerTaxId: updatePayload.issuerTaxId ?? doc.issuerTaxId,
+            recipientName: updatePayload.recipientName ?? doc.recipientName,
+            recipientTaxId: updatePayload.recipientTaxId ?? doc.recipientTaxId,
+            recipientEmail: updatePayload.recipientEmail ?? doc.recipientEmail,
+            recipientPhone: updatePayload.recipientPhone ?? doc.recipientPhone,
+            deliveryAddress:
+              updatePayload.deliveryAddress ?? doc.deliveryAddress,
+            taxCondition: updatePayload.taxCondition ?? doc.taxCondition,
+            extractedData: updatePayload.extractedData ?? doc.extractedData,
+            formData: dto.formData ?? doc.formRecord?.formData ?? null,
+          },
+          {
+            companyProfile,
+            actorUserId: userId,
+            sourceDocumentName: doc.originalName,
+          },
+        )
+        .catch(() => doc.supplierId ?? null);
+    }
+
     await doc.update(updatePayload);
 
     if (this.documentFormsService) {
       const targetDocType = effectiveDocType || 'documento_general';
-      const mergedFormData = this.documentFormsService.buildFormDataFromExtraction(
-        resolvedFormSchema,
-        updatePayload.extractedData ?? doc.extractedData,
-        dto.documentType ?? doc.documentType,
-        dto.formData ?? doc.formRecord?.formData ?? {},
-      );
-      if (isPurchaseOrderDocument(targetDocType) && !mergedFormData.orderScope) {
+      const mergedFormData =
+        this.documentFormsService.buildFormDataFromExtraction(
+          resolvedFormSchema,
+          updatePayload.extractedData ?? doc.extractedData,
+          dto.documentType ?? doc.documentType,
+          dto.formData ?? doc.formRecord?.formData ?? {},
+        );
+      if (
+        isPurchaseOrderDocument(targetDocType) &&
+        !mergedFormData.orderScope
+      ) {
         if (effectiveDirection === DocumentFiscalDirection.RECEIVED) {
-          mergedFormData.orderScope = 'OC Recibida de Cliente (Pedido de Venta)';
+          mergedFormData.orderScope =
+            'OC Recibida de Cliente (Pedido de Venta)';
         } else if (effectiveDirection === DocumentFiscalDirection.EMITTED) {
           mergedFormData.orderScope = 'OC Emitida a Proveedor (Compra)';
         }
@@ -639,7 +773,9 @@ export class DocumentsService {
         .catch(() => null);
     }
 
-    const refreshedDoc = await this.findById(doc.id, companyId).catch(() => doc);
+    const refreshedDoc = await this.findById(doc.id, companyId).catch(
+      () => doc,
+    );
 
     await this.auditService.log({
       action: AuditAction.UPDATE,
@@ -719,13 +855,15 @@ export class DocumentsService {
         : dto.paymentStatus === DocumentPaymentStatus.PENDING ||
             dto.paymentStatus === DocumentPaymentStatus.NOT_APPLICABLE
           ? null
-          : dto.paidAt ?? doc.paidAt;
+          : (dto.paidAt ?? doc.paidAt);
 
     await doc.update({
       paymentStatus: dto.paymentStatus,
       paidAt: nextPaidAt,
       paymentReference:
-        dto.paymentReference !== undefined ? dto.paymentReference || null : doc.paymentReference,
+        dto.paymentReference !== undefined
+          ? dto.paymentReference || null
+          : doc.paymentReference,
     });
 
     await this.auditService.log({
@@ -762,14 +900,50 @@ export class DocumentsService {
       order: [['createdAt', 'DESC']],
       include: [
         { model: Company, attributes: ['id', 'name', 'slug'] },
-        { model: Client, attributes: ['id', 'name', 'tradeName', 'taxId', 'taxIdType', 'taxCondition', 'city', 'province'] },
-        { model: Users, attributes: ['id', 'name', 'lastName', 'username', 'email'], required: false },
-        { model: DocumentFormRecord, attributes: ['id', 'formSchemaId', 'documentType', 'formData', 'schemaVersion', 'validatedAt'] },
+        {
+          model: Client,
+          as: 'client',
+          attributes: [
+            'id',
+            'name',
+            'tradeName',
+            'taxId',
+            'taxIdType',
+            'taxCondition',
+            'city',
+            'province',
+          ],
+        },
+        {
+          model: Client,
+          as: 'supplier',
+          attributes: ['id', 'name', 'tradeName', 'taxId', 'erpCode'],
+          required: false,
+        },
+        {
+          model: Users,
+          attributes: ['id', 'name', 'lastName', 'username', 'email'],
+          required: false,
+        },
+        {
+          model: DocumentFormRecord,
+          attributes: [
+            'id',
+            'formSchemaId',
+            'documentType',
+            'formData',
+            'schemaVersion',
+            'validatedAt',
+          ],
+        },
       ],
     });
 
     const enrichedRows = this.documentLinksService
-      ? await this.documentLinksService.enrichDocumentsWithBalances(scopedCompanyId, rows)
+      ? await this.documentLinksService.enrichDocumentsWithBalances(
+          scopedCompanyId,
+          rows,
+        )
       : rows;
 
     return {
@@ -788,9 +962,44 @@ export class DocumentsService {
     const doc = await this.documentModel.findByPk(id, {
       include: [
         { model: Company, attributes: ['id', 'name', 'slug'] },
-        { model: Client, attributes: ['id', 'name', 'tradeName', 'taxId', 'taxIdType', 'taxCondition', 'email', 'phone', 'city', 'province'] },
-        { model: Users, attributes: ['id', 'name', 'lastName', 'username', 'email'], required: false },
-        { model: DocumentFormRecord, attributes: ['id', 'formSchemaId', 'documentType', 'formData', 'schemaVersion', 'validatedAt'] },
+        {
+          model: Client,
+          as: 'client',
+          attributes: [
+            'id',
+            'name',
+            'tradeName',
+            'taxId',
+            'taxIdType',
+            'taxCondition',
+            'email',
+            'phone',
+            'city',
+            'province',
+          ],
+        },
+        {
+          model: Client,
+          as: 'supplier',
+          attributes: ['id', 'name', 'tradeName', 'taxId', 'erpCode'],
+          required: false,
+        },
+        {
+          model: Users,
+          attributes: ['id', 'name', 'lastName', 'username', 'email'],
+          required: false,
+        },
+        {
+          model: DocumentFormRecord,
+          attributes: [
+            'id',
+            'formSchemaId',
+            'documentType',
+            'formData',
+            'schemaVersion',
+            'validatedAt',
+          ],
+        },
       ],
     });
 
@@ -799,22 +1008,26 @@ export class DocumentsService {
     }
 
     if (doc.companyId !== scopedCompanyId) {
-      throw new ForbiddenException('No tienes permiso para acceder a este documento');
+      throw new ForbiddenException(
+        'No tienes permiso para acceder a este documento',
+      );
     }
 
     return doc;
   }
 
-  async reprocessDocument(
-    id: number,
-    companyId: number,
-    actorUserId?: number,
-  ) {
+  async reprocessDocument(id: number, companyId: number, actorUserId?: number) {
     const doc = await this.findById(id, companyId);
-    const fullPath = resolveSafeStorageFilePath(doc.filePath, doc.companyId, doc.fileName);
+    const fullPath = resolveSafeStorageFilePath(
+      doc.filePath,
+      doc.companyId,
+      doc.fileName,
+    );
 
     if (!existsSync(fullPath)) {
-      throw new NotFoundException('El archivo PDF físico no se encuentra disponible en la bóveda');
+      throw new NotFoundException(
+        'El archivo PDF físico no se encuentra disponible en la bóveda',
+      );
     }
 
     await doc.update({
@@ -833,10 +1046,16 @@ export class DocumentsService {
 
   async getFileStream(id: number, companyId: number) {
     const doc = await this.findById(id, companyId);
-    const fullPath = resolveSafeStorageFilePath(doc.filePath, doc.companyId, doc.fileName);
+    const fullPath = resolveSafeStorageFilePath(
+      doc.filePath,
+      doc.companyId,
+      doc.fileName,
+    );
 
     if (!existsSync(fullPath)) {
-      throw new NotFoundException('El archivo físico no se encuentra en el almacenamiento');
+      throw new NotFoundException(
+        'El archivo físico no se encuentra en el almacenamiento',
+      );
     }
 
     const plainBuffer = readDecryptedVaultFile(fullPath, doc.companyId);
@@ -846,13 +1065,19 @@ export class DocumentsService {
 
   async remove(id: number, companyId: number, actorUserId?: number) {
     const doc = await this.findById(id, companyId);
-    const fullPath = resolveSafeStorageFilePath(doc.filePath, doc.companyId, doc.fileName);
+    const fullPath = resolveSafeStorageFilePath(
+      doc.filePath,
+      doc.companyId,
+      doc.fileName,
+    );
 
     if (existsSync(fullPath)) {
       try {
         unlinkSync(fullPath);
       } catch (err: any) {
-        this.logger.warn(`No se pudo eliminar el archivo físico ${fullPath}: ${err.message}`);
+        this.logger.warn(
+          `No se pudo eliminar el archivo físico ${fullPath}: ${err.message}`,
+        );
       }
     }
 
@@ -900,22 +1125,28 @@ export class DocumentsService {
     const deletedNames: string[] = [];
 
     for (const doc of docs) {
-      const fullPath = resolveSafeStorageFilePath(doc.filePath, doc.companyId, doc.fileName);
+      const fullPath = resolveSafeStorageFilePath(
+        doc.filePath,
+        doc.companyId,
+        doc.fileName,
+      );
       if (existsSync(fullPath)) {
         try {
           unlinkSync(fullPath);
         } catch (err: any) {
-          this.logger.warn(`No se pudo eliminar el archivo físico ${fullPath}: ${err.message}`);
+          this.logger.warn(
+            `No se pudo eliminar el archivo físico ${fullPath}: ${err.message}`,
+          );
         }
       }
 
       if (this.documentLinksService) {
-      await this.documentLinksService
-        .cleanupLinksForDeletedDocument(doc.id, doc.companyId)
-        .catch(() => null);
-    }
+        await this.documentLinksService
+          .cleanupLinksForDeletedDocument(doc.id, doc.companyId)
+          .catch(() => null);
+      }
 
-    await doc.destroy();
+      await doc.destroy();
       deletedCount++;
       if (deletedNames.length < 5) {
         deletedNames.push(doc.originalName);

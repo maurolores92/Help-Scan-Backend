@@ -34,48 +34,59 @@ export async function purgeCompanyRelationsInTransaction(
   const DocumentModel = models['Document'];
   const FtpDeviceModel = models['FtpDevice'];
 
-  const [companyUsers, companyRoles, companyDocs, ftpDevices] = await Promise.all([
-    UsersModel
-      ? UsersModel.findAll({
-          where: { companyId },
-          attributes: ['id', 'image'],
-          raw: true,
-          transaction,
-        })
-      : Promise.resolve([]),
-    RoleModel
-      ? RoleModel.findAll({
-          where: { companyId },
-          attributes: ['id'],
-          raw: true,
-          transaction,
-        })
-      : Promise.resolve([]),
-    DocumentModel
-      ? DocumentModel.findAll({
-          where: { companyId },
-          attributes: ['id', 'filePath'],
-          raw: true,
-          transaction,
-        })
-      : Promise.resolve([]),
-    FtpDeviceModel
-      ? FtpDeviceModel.findAll({
-          where: { companyId },
-          attributes: ['id', 'username'],
-          raw: true,
-          transaction,
-        })
-      : Promise.resolve([]),
-  ]);
+  const [companyUsers, companyRoles, companyDocs, ftpDevices] =
+    await Promise.all([
+      UsersModel
+        ? UsersModel.findAll({
+            where: { companyId },
+            attributes: ['id', 'image'],
+            raw: true,
+            transaction,
+          })
+        : Promise.resolve([]),
+      RoleModel
+        ? RoleModel.findAll({
+            where: { companyId },
+            attributes: ['id'],
+            raw: true,
+            transaction,
+          })
+        : Promise.resolve([]),
+      DocumentModel
+        ? DocumentModel.findAll({
+            where: { companyId },
+            attributes: ['id', 'filePath'],
+            raw: true,
+            transaction,
+          })
+        : Promise.resolve([]),
+      FtpDeviceModel
+        ? FtpDeviceModel.findAll({
+            where: { companyId },
+            attributes: ['id', 'username'],
+            raw: true,
+            transaction,
+          })
+        : Promise.resolve([]),
+    ]);
 
-  const userIds = (companyUsers as unknown as Array<{ id: number }>).map((u) => Number(u.id)).filter(Boolean);
-  const userImagePaths = (companyUsers as unknown as Array<{ image?: string | null }>)
+  const userIds = (companyUsers as unknown as Array<{ id: number }>)
+    .map((u) => Number(u.id))
+    .filter(Boolean);
+  const userImagePaths = (
+    companyUsers as unknown as Array<{ image?: string | null }>
+  )
     .map((u) => u.image || '')
     .filter(Boolean);
-  const roleIds = (companyRoles as unknown as Array<{ id: number }>).map((r) => Number(r.id)).filter(Boolean);
-  const docIds = (companyDocs as unknown as Array<{ id: number }>).map((d) => Number(d.id)).filter(Boolean);
-  const documentPaths = (companyDocs as unknown as Array<{ filePath?: string | null }>)
+  const roleIds = (companyRoles as unknown as Array<{ id: number }>)
+    .map((r) => Number(r.id))
+    .filter(Boolean);
+  const docIds = (companyDocs as unknown as Array<{ id: number }>)
+    .map((d) => Number(d.id))
+    .filter(Boolean);
+  const documentPaths = (
+    companyDocs as unknown as Array<{ filePath?: string | null }>
+  )
     .map((d) => d.filePath || '')
     .filter(Boolean);
   const ftpUsernames = (ftpDevices as Array<{ username?: string }>)
@@ -105,7 +116,10 @@ export async function purgeCompanyRelationsInTransaction(
       linkOr.push({ sourceDocumentId: { [Op.in]: docIds } });
       linkOr.push({ targetDocumentId: { [Op.in]: docIds } });
     }
-    await DocumentLinkModel.destroy({ where: { [Op.or]: linkOr }, transaction });
+    await DocumentLinkModel.destroy({
+      where: { [Op.or]: linkOr },
+      transaction,
+    });
   }
   await destroyByCompany('DocumentFormRecord');
   await destroyByCompany('Document');
@@ -123,7 +137,10 @@ export async function purgeCompanyRelationsInTransaction(
     if (userIds.length > 0) {
       notifOr.push({ userId: { [Op.in]: userIds } });
     }
-    await NotificationModel.destroy({ where: { [Op.or]: notifOr }, transaction });
+    await NotificationModel.destroy({
+      where: { [Op.or]: notifOr },
+      transaction,
+    });
   }
 
   if (userIds.length > 0) {
@@ -134,7 +151,10 @@ export async function purgeCompanyRelationsInTransaction(
     ]) {
       const m = models[userChildModel];
       if (m) {
-        await m.destroy({ where: { userId: { [Op.in]: userIds } }, transaction });
+        await m.destroy({
+          where: { userId: { [Op.in]: userIds } },
+          transaction,
+        });
       }
     }
   }
@@ -153,7 +173,10 @@ export async function purgeCompanyRelationsInTransaction(
   for (const secModelName of ['SecurityLoginEvent', 'SecurityErrorLog']) {
     const m = models[secModelName];
     if (m) {
-      await m.update({ companyId: null, userId: null }, { where: { companyId }, transaction });
+      await m.update(
+        { companyId: null, userId: null },
+        { where: { companyId }, transaction },
+      );
       if (userIds.length > 0) {
         await m.update(
           { userId: null },
@@ -192,7 +215,10 @@ export async function purgeCompanyRelationsInTransaction(
       });
     }
     if (RoleModel) {
-      await RoleModel.destroy({ where: { id: { [Op.in]: roleIds } }, transaction });
+      await RoleModel.destroy({
+        where: { id: { [Op.in]: roleIds } },
+        transaction,
+      });
     }
   }
 
@@ -234,7 +260,9 @@ export function purgeCompanyDiskFiles(params: {
         if (!matchesTenantDir) continue;
 
         const targetDir = resolve(tenancyDir, entry.name);
-        const tenancyPrefix = tenancyDir.endsWith(sep) ? tenancyDir : `${tenancyDir}${sep}`;
+        const tenancyPrefix = tenancyDir.endsWith(sep)
+          ? tenancyDir
+          : `${tenancyDir}${sep}`;
         if (!targetDir.startsWith(tenancyPrefix)) continue;
 
         try {
@@ -266,7 +294,9 @@ export function purgeCompanyDiskFiles(params: {
     }
   }
 
-  const rootPrefix = storageRoot.endsWith(sep) ? storageRoot : `${storageRoot}${sep}`;
+  const rootPrefix = storageRoot.endsWith(sep)
+    ? storageRoot
+    : `${storageRoot}${sep}`;
   for (const rawAsset of params.assetPaths || []) {
     const cleanRaw = String(rawAsset || '').trim();
     if (
@@ -293,7 +323,9 @@ export function purgeCompanyDiskFiles(params: {
         removedFiles += 1;
       }
     } catch (err: any) {
-      diskCleanupLogger.warn(`No se pudo eliminar archivo ${candidate}: ${err?.message}`);
+      diskCleanupLogger.warn(
+        `No se pudo eliminar archivo ${candidate}: ${err?.message}`,
+      );
     }
   }
 

@@ -28,6 +28,11 @@ import { PlansService } from '../plans/plans.service';
 import { TenantQuotasService } from '../plans/services/tenant-quotas.service';
 import { FtpDevicesService } from '../ftp-devices/ftp-devices.service';
 import { ensureTenantDirectories } from '../../common/utils/storage-path.util';
+import { deactivateClientsMatchingCompany } from './helpers/company-self-client-cleanup.helper';
+import {
+  isCustomerSideDocument,
+  isSupplierSideDocument,
+} from '../clients/helpers/counterparty-document-linking.helper';
 import {
   buildCompanyCreationAttributes,
   buildCompanySearchWhere,
@@ -57,7 +62,9 @@ export class CompaniesService {
     const slug = dto.slug.toLowerCase().trim();
     const existingSlug = await this.companyModel.findOne({ where: { slug } });
     if (existingSlug) {
-      throw new BadRequestException(`El slug '${dto.slug}' ya se encuentra en uso por otra compañía`);
+      throw new BadRequestException(
+        `El slug '${dto.slug}' ya se encuentra en uso por otra compañía`,
+      );
     }
 
     const assignedPlan = dto.planId
@@ -120,7 +127,9 @@ export class CompaniesService {
       };
     } catch (error: any) {
       await transaction.rollback();
-      this.logger.error(`Error al registrar la compañía ${dto.name}: ${error.message}`);
+      this.logger.error(
+        `Error al registrar la compañía ${dto.name}: ${error.message}`,
+      );
       throw error;
     }
   }
@@ -168,7 +177,8 @@ export class CompaniesService {
       ],
     });
 
-    const summariesMap = await this.tenantQuotasService.getBatchQuotaSummaries(rows);
+    const summariesMap =
+      await this.tenantQuotasService.getBatchQuotaSummaries(rows);
 
     const data = rows.map((comp) => {
       const summary = summariesMap.get(comp.id);
@@ -255,7 +265,11 @@ export class CompaniesService {
     return company;
   }
 
-  async update(id: number, dto: UpdateCompanyDto, actorUserId?: number): Promise<Company> {
+  async update(
+    id: number,
+    dto: UpdateCompanyDto,
+    actorUserId?: number,
+  ): Promise<Company> {
     const company = await this.findById(id);
 
     if (dto.slug && dto.slug.toLowerCase().trim() !== company.slug) {
@@ -263,7 +277,9 @@ export class CompaniesService {
         where: { slug: dto.slug.toLowerCase().trim() },
       });
       if (collision && collision.id !== id) {
-        throw new BadRequestException(`El slug '${dto.slug}' ya se encuentra utilizado por otra compañía`);
+        throw new BadRequestException(
+          `El slug '${dto.slug}' ya se encuentra utilizado por otra compañía`,
+        );
       }
     }
 
@@ -271,7 +287,9 @@ export class CompaniesService {
     let resolvedPlan: Plan | null = null;
     if (dto.planId !== undefined && dto.planId !== company.planId) {
       planOrLimitsChanged = true;
-      resolvedPlan = dto.planId ? await this.plansService.findById(dto.planId) : null;
+      resolvedPlan = dto.planId
+        ? await this.plansService.findById(dto.planId)
+        : null;
     }
 
     if (
@@ -288,18 +306,34 @@ export class CompaniesService {
     const transaction = await this.sequelize.transaction();
     try {
       const prevData = company.toJSON();
-      const payloadDto: any = { ...dto, slug: dto.slug ? dto.slug.toLowerCase().trim() : company.slug };
+      const payloadDto: any = {
+        ...dto,
+        slug: dto.slug ? dto.slug.toLowerCase().trim() : company.slug,
+      };
 
-      if (payloadDto.maxPages !== undefined && payloadDto.maxDocuments === undefined) {
+      if (
+        payloadDto.maxPages !== undefined &&
+        payloadDto.maxDocuments === undefined
+      ) {
         payloadDto.maxDocuments = payloadDto.maxPages;
-      } else if (payloadDto.maxDocuments !== undefined && payloadDto.maxPages === undefined) {
+      } else if (
+        payloadDto.maxDocuments !== undefined &&
+        payloadDto.maxPages === undefined
+      ) {
         payloadDto.maxPages = payloadDto.maxDocuments;
       }
 
-      if (payloadDto.useCustomLimits === true && payloadDto.maxDocuments !== undefined) {
+      if (
+        payloadDto.useCustomLimits === true &&
+        payloadDto.maxDocuments !== undefined
+      ) {
         payloadDto.maxStorageMb =
-          payloadDto.maxDocuments !== null && Number(payloadDto.maxDocuments) > 0
-            ? Math.max(1, Math.round((Number(payloadDto.maxDocuments) / 1000) * 1024))
+          payloadDto.maxDocuments !== null &&
+          Number(payloadDto.maxDocuments) > 0
+            ? Math.max(
+                1,
+                Math.round((Number(payloadDto.maxDocuments) / 1000) * 1024),
+              )
             : null;
       }
 
@@ -307,12 +341,17 @@ export class CompaniesService {
         await this.activateCompanyUsersAndAdmin(id, transaction);
         if (
           company.isTrial ||
-          (company.trialEndsAt && new Date(company.trialEndsAt) <= new Date() && dto.trialEndsAt === undefined)
+          (company.trialEndsAt &&
+            new Date(company.trialEndsAt) <= new Date() &&
+            dto.trialEndsAt === undefined)
         ) {
           payloadDto.trialEndsAt = null;
           payloadDto.isTrial = false;
         }
-      } else if (dto.status === CompanyStatus.INACTIVE || dto.status === CompanyStatus.SUSPENDED) {
+      } else if (
+        dto.status === CompanyStatus.INACTIVE ||
+        dto.status === CompanyStatus.SUSPENDED
+      ) {
         await this.deactivateCompanyUsers(id, transaction);
       }
 
@@ -353,12 +392,18 @@ export class CompaniesService {
       return this.findById(id);
     } catch (error: any) {
       await transaction.rollback();
-      this.logger.error(`Error al actualizar la compañía ${id}: ${error.message}`);
+      this.logger.error(
+        `Error al actualizar la compañía ${id}: ${error.message}`,
+      );
       throw error;
     }
   }
 
-  async changeStatus(id: number, status: CompanyStatus, actorUserId?: number): Promise<Company> {
+  async changeStatus(
+    id: number,
+    status: CompanyStatus,
+    actorUserId?: number,
+  ): Promise<Company> {
     const company = await this.findById(id);
     const transaction = await this.sequelize.transaction();
     try {
@@ -368,11 +413,17 @@ export class CompaniesService {
       // Si el Superadmin reactiva una empresa inactiva/vencida, reactiva usuarios, asegura el admin y limpia trial vencido
       if (status === CompanyStatus.ACTIVE) {
         await this.activateCompanyUsersAndAdmin(id, transaction);
-        if (company.isTrial || (company.trialEndsAt && new Date(company.trialEndsAt) <= new Date())) {
+        if (
+          company.isTrial ||
+          (company.trialEndsAt && new Date(company.trialEndsAt) <= new Date())
+        ) {
           updates.trialEndsAt = null;
           updates.isTrial = false;
         }
-      } else if (status === CompanyStatus.INACTIVE || status === CompanyStatus.SUSPENDED) {
+      } else if (
+        status === CompanyStatus.INACTIVE ||
+        status === CompanyStatus.SUSPENDED
+      ) {
         await this.deactivateCompanyUsers(id, transaction);
       }
 
@@ -408,13 +459,20 @@ export class CompaniesService {
     }
   }
 
-  async remove(id: number, actorUserId?: number): Promise<{ success: boolean; message: string }> {
+  async remove(
+    id: number,
+    actorUserId?: number,
+  ): Promise<{ success: boolean; message: string }> {
     const company = await this.findById(id);
     const transaction = await this.sequelize.transaction();
     try {
       const deletedData = company.toJSON();
       const { ftpUsernames, documentPaths, userImagePaths } =
-        await purgeCompanyRelationsInTransaction(this.sequelize, id, transaction);
+        await purgeCompanyRelationsInTransaction(
+          this.sequelize,
+          id,
+          transaction,
+        );
       await company.destroy({ transaction });
       await transaction.commit();
 
@@ -440,10 +498,15 @@ export class CompaniesService {
         description: `Se eliminó la compañía '${company.name}' junto con sus archivos en disco y registros dependientes`,
       });
 
-      return { success: true, message: `Compañía '${company.name}' eliminada correctamente` };
+      return {
+        success: true,
+        message: `Compañía '${company.name}' eliminada correctamente`,
+      };
     } catch (error: any) {
       await transaction.rollback();
-      this.logger.error(`Error al eliminar la compañía ${id}: ${error.message}`);
+      this.logger.error(
+        `Error al eliminar la compañía ${id}: ${error.message}`,
+      );
       throw error;
     }
   }
@@ -559,10 +622,13 @@ export class CompaniesService {
 
     const patch: Record<string, any> = {};
     if (dto.name !== undefined && dto.name.trim()) patch.name = dto.name.trim();
-    if (dto.legalName !== undefined) patch.legalName = cleanOrNull(dto.legalName);
-    if (dto.tradeName !== undefined) patch.tradeName = cleanOrNull(dto.tradeName);
+    if (dto.legalName !== undefined)
+      patch.legalName = cleanOrNull(dto.legalName);
+    if (dto.tradeName !== undefined)
+      patch.tradeName = cleanOrNull(dto.tradeName);
     if (dto.taxId !== undefined) patch.taxId = cleanOrNull(dto.taxId);
-    if (dto.taxCondition !== undefined) patch.taxCondition = cleanOrNull(dto.taxCondition);
+    if (dto.taxCondition !== undefined)
+      patch.taxCondition = cleanOrNull(dto.taxCondition);
     if (dto.email !== undefined) patch.email = cleanOrNull(dto.email);
     if (dto.phone !== undefined) patch.phone = cleanOrNull(dto.phone);
     if (dto.address !== undefined) patch.address = cleanOrNull(dto.address);
@@ -579,7 +645,10 @@ export class CompaniesService {
       description: `Actualizó los Datos de la Empresa '${company.name}' (CUIT: ${company.taxId || 'sin definir'})`,
     });
 
-    const reclassifySummary = await this.reclassifyDocumentsForCompany(company.id);
+    const reclassifySummary = await this.reclassifyDocumentsForCompany(
+      company.id,
+      actorUserId,
+    );
 
     return {
       profile: await this.getMyProfile(company.id),
@@ -587,15 +656,29 @@ export class CompaniesService {
     };
   }
 
-  async reclassifyDocumentsForCompany(companyId: number): Promise<{
+  async reclassifyDocumentsForCompany(
+    companyId: number,
+    actorUserId?: number,
+  ): Promise<{
     scannedCount: number;
     updatedCount: number;
     emittedCount: number;
     receivedCount: number;
     unknownCount: number;
+    deactivatedSelfClientsCount: number;
   }> {
     const company = await this.companyModel.findByPk(companyId, {
-      attributes: ['id', 'name', 'legalName', 'tradeName', 'taxId', 'taxCondition', 'phone', 'address', 'email'],
+      attributes: [
+        'id',
+        'name',
+        'legalName',
+        'tradeName',
+        'taxId',
+        'taxCondition',
+        'phone',
+        'address',
+        'email',
+      ],
       raw: true,
     });
     if (!company) {
@@ -604,7 +687,14 @@ export class CompaniesService {
 
     const docModel = this.sequelize?.models?.['Document'] as any;
     if (!docModel || typeof docModel.findAll !== 'function') {
-      return { scannedCount: 0, updatedCount: 0, emittedCount: 0, receivedCount: 0, unknownCount: 0 };
+      return {
+        scannedCount: 0,
+        updatedCount: 0,
+        emittedCount: 0,
+        receivedCount: 0,
+        unknownCount: 0,
+        deactivatedSelfClientsCount: 0,
+      };
     }
 
     const docs = await docModel.findAll({
@@ -624,6 +714,7 @@ export class CompaniesService {
         'fiscalDirection',
         'fiscalDirectionManual',
         'clientId',
+        'supplierId',
       ],
     });
 
@@ -639,23 +730,43 @@ export class CompaniesService {
       if (!doc.fiscalDirectionManual) {
         effectiveDirection = classifyDocumentFiscalDirection(company, doc);
         const isPo = isPurchaseOrderDocument(doc.documentType);
-        const shouldClearNonClient =
-          doc.clientId !== null &&
-          ((isPo && effectiveDirection === DocumentFiscalDirection.EMITTED) ||
-            (!isPo && effectiveDirection === DocumentFiscalDirection.RECEIVED));
-        if (effectiveDirection !== doc.fiscalDirection || shouldClearNonClient) {
+        // Objeto plano explícito: `doc` es una instancia de Sequelize (el spread no copia sus campos)
+        const reclassified = {
+          id: doc.id,
+          documentType: doc.documentType,
+          fiscalDirection: effectiveDirection,
+        };
+        const shouldClearClient =
+          doc.clientId !== null && !isCustomerSideDocument(reclassified);
+        const shouldClearSupplier =
+          doc.supplierId != null && !isSupplierSideDocument(reclassified);
+        if (
+          effectiveDirection !== doc.fiscalDirection ||
+          shouldClearClient ||
+          shouldClearSupplier
+        ) {
           await doc.update({
             fiscalDirection: effectiveDirection,
-            ...(shouldClearNonClient ? { clientId: null } : {}),
+            ...(shouldClearClient ? { clientId: null } : {}),
+            ...(shouldClearSupplier ? { supplierId: null } : {}),
           });
           updatedCount++;
         }
       }
 
-      if (effectiveDirection === DocumentFiscalDirection.EMITTED) emittedCount++;
-      else if (effectiveDirection === DocumentFiscalDirection.RECEIVED) receivedCount++;
+      if (effectiveDirection === DocumentFiscalDirection.EMITTED)
+        emittedCount++;
+      else if (effectiveDirection === DocumentFiscalDirection.RECEIVED)
+        receivedCount++;
       else unknownCount++;
     }
+
+    const deactivatedSelfClientsCount = await deactivateClientsMatchingCompany(
+      this.sequelize,
+      company as any,
+      this.auditService,
+      actorUserId,
+    );
 
     return {
       scannedCount: docs.length,
@@ -663,6 +774,7 @@ export class CompaniesService {
       emittedCount,
       receivedCount,
       unknownCount,
+      deactivatedSelfClientsCount,
     };
   }
 }

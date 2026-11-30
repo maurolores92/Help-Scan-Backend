@@ -28,7 +28,9 @@ const PAYMENT_IMPUTING_BUCKETS = new Set([
 ]);
 
 export function isPaymentSourceType(documentType?: string | null): boolean {
-  return PAYMENT_IMPUTING_BUCKETS.has(normalizeDocumentTypeBucket(documentType));
+  return PAYMENT_IMPUTING_BUCKETS.has(
+    normalizeDocumentTypeBucket(documentType),
+  );
 }
 
 /**
@@ -42,7 +44,9 @@ export function computeSourceImputationSummary(params: {
   links: DocumentBalanceLinkInput[];
 }): SourceImputationSummary {
   const isPaymentSource = isPaymentSourceType(params.documentType);
-  const totalAmount = roundMoney(Math.max(0, toNumericAmount(params.totalAmount)));
+  const totalAmount = roundMoney(
+    Math.max(0, toNumericAmount(params.totalAmount)),
+  );
   if (!isPaymentSource) {
     return {
       isPaymentSource: false,
@@ -103,7 +107,11 @@ export function toNumericAmount(value: unknown): number {
  */
 export function isBalanceTrackableType(documentType?: string | null): boolean {
   const bucket = normalizeDocumentTypeBucket(documentType);
-  return bucket === 'factura' || bucket === 'ticket_fiscal' || bucket === 'nota_debito';
+  return (
+    bucket === 'factura' ||
+    bucket === 'ticket_fiscal' ||
+    bucket === 'nota_debito'
+  );
 }
 
 /**
@@ -118,7 +126,9 @@ export function computeDocumentBalanceSummary(params: {
   links: DocumentBalanceLinkInput[];
 }): DocumentBalanceSummary {
   const trackable = isBalanceTrackableType(params.documentType);
-  const totalAmount = roundMoney(Math.max(0, toNumericAmount(params.totalAmount)));
+  const totalAmount = roundMoney(
+    Math.max(0, toNumericAmount(params.totalAmount)),
+  );
 
   if (!trackable) {
     return {
@@ -142,7 +152,9 @@ export function computeDocumentBalanceSummary(params: {
 
   for (const link of params.links) {
     if (Number(link.targetDocumentId) !== Number(params.documentId)) continue;
-    const amount = toNumericAmount(link.appliedAmount ?? link.sourceTotalAmount);
+    const amount = toNumericAmount(
+      link.appliedAmount ?? link.sourceTotalAmount,
+    );
     if (amount <= 0) continue;
 
     if (link.linkType === DocumentLinkType.CREDIT_NOTE_ADJUSTMENT) {
@@ -158,17 +170,21 @@ export function computeDocumentBalanceSummary(params: {
   debitedAmount = roundMoney(debitedAmount);
   paidAmount = roundMoney(paidAmount);
 
-  const effectiveTotal = roundMoney(Math.max(0, totalAmount + debitedAmount - creditedAmount));
+  const effectiveTotal = roundMoney(
+    Math.max(0, totalAmount + debitedAmount - creditedAmount),
+  );
   const diff = roundMoney(effectiveTotal - paidAmount);
   const remainingBalance = diff > 0 ? diff : 0;
-  const overpaidAmount = diff < -BALANCE_TOLERANCE_AMOUNT ? roundMoney(Math.abs(diff)) : 0;
+  const overpaidAmount =
+    diff < -BALANCE_TOLERANCE_AMOUNT ? roundMoney(Math.abs(diff)) : 0;
 
   let derivedPaymentStatus: DocumentPaymentStatus;
-  if (
-    params.currentPaymentStatus === DocumentPaymentStatus.NOT_APPLICABLE
-  ) {
+  if (params.currentPaymentStatus === DocumentPaymentStatus.NOT_APPLICABLE) {
     derivedPaymentStatus = DocumentPaymentStatus.NOT_APPLICABLE;
-  } else if (effectiveTotal > 0 && remainingBalance <= BALANCE_TOLERANCE_AMOUNT) {
+  } else if (
+    effectiveTotal > 0 &&
+    remainingBalance <= BALANCE_TOLERANCE_AMOUNT
+  ) {
     derivedPaymentStatus = DocumentPaymentStatus.PAID;
   } else if (paidAmount > 0 || creditedAmount > 0) {
     if (effectiveTotal === 0 && creditedAmount > 0) {

@@ -1,9 +1,20 @@
-import { Injectable, BadRequestException, ConflictException, ForbiddenException, NotFoundException, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  BadRequestException,
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+  Optional,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
 import { col, fn, Op } from 'sequelize';
 import { Sequelize } from 'sequelize-typescript';
 import { Client } from './client.model';
-import { Document, DocumentFiscalDirection, DocumentStatus } from '../documents/document.model';
+import {
+  Document,
+  DocumentFiscalDirection,
+  DocumentStatus,
+} from '../documents/document.model';
 import { DocumentLink } from '../documents/models/document-link.model';
 import {
   CompanyFiscalIdentity,
@@ -14,6 +25,7 @@ import {
   computeSourceImputationSummary,
 } from '../documents/helpers/document-balance.helper';
 import { computeClientAccountStatement } from './helpers/client-account-statement.helper';
+import { selectDocumentsToLink } from './helpers/counterparty-document-linking.helper';
 import { AuditService } from '../audit/audit.service';
 import { AuditAction } from '../audit/audit.model';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -127,13 +139,16 @@ export class ClientsService {
 
   async findAll(companyId: number, query: QueryClientDto) {
     const scopedCompanyId = this.assertValidCompanyScope(companyId);
-    const { search, isActive, page = 1, limit = 20 } = query;
+    const { search, isActive, role, page = 1, limit = 20 } = query;
     const offset = (page - 1) * limit;
     const likeOp = Op.iLike ? Op.iLike : Op.like;
 
     const where: any = { companyId: scopedCompanyId };
     if (isActive === 'true') where.isActive = true;
     if (isActive === 'false') where.isActive = false;
+    if (role === 'customer') where.isCustomer = true;
+    if (role === 'supplier') where.isSupplier = true;
+    const counterpartyField = role === 'supplier' ? 'supplierId' : 'clientId';
 
     if (search && search.trim().length > 0) {
       const clean = search.trim();
@@ -168,17 +183,20 @@ export class ClientsService {
     const countByClient = new Map<number, number>();
     if (clientIds.length > 0) {
       const docCounts = (await this.documentModel.findAll({
-        attributes: ['clientId', [fn('COUNT', col('id')), 'count']],
+        attributes: [counterpartyField, [fn('COUNT', col('id')), 'count']],
         where: {
           companyId: scopedCompanyId,
-          clientId: { [Op.in]: clientIds },
+          [counterpartyField]: { [Op.in]: clientIds },
         },
-        group: ['clientId'],
+        group: [counterpartyField],
         raw: true,
-      })) as unknown as Array<{ clientId: number; count: string | number }>;
+      })) as unknown as Array<Record<string, string | number>>;
 
       for (const item of docCounts) {
-        countByClient.set(Number(item.clientId), Number(item.count || 0));
+        countByClient.set(
+          Number(item[counterpartyField]),
+          Number(item.count || 0),
+        );
       }
     }
 
@@ -203,11 +221,16 @@ export class ClientsService {
     });
 
     if (!client) {
-      throw new NotFoundException(`Cliente #${id} no encontrado en tu compañía`);
+      throw new NotFoundException(
+        `Cliente #${id} no encontrado en tu compañía`,
+      );
     }
 
     const recentDocuments = await this.documentModel.findAll({
-      where: { companyId: scopedCompanyId, clientId: client.id },
+      where: {
+        companyId: scopedCompanyId,
+        [Op.or]: [{ clientId: client.id }, { supplierId: client.id }],
+      },
       attributes: [
         'id',
         'originalName',
@@ -225,7 +248,10 @@ export class ClientsService {
     });
 
     const documentsCount = await this.documentModel.count({
-      where: { companyId: scopedCompanyId, clientId: client.id },
+      where: {
+        companyId: scopedCompanyId,
+        [Op.or]: [{ clientId: client.id }, { supplierId: client.id }],
+      },
     });
 
     return {
@@ -251,7 +277,9 @@ export class ClientsService {
     });
 
     if (!client) {
-      throw new NotFoundException(`Cliente #${id} no encontrado en tu compañía`);
+      throw new NotFoundException(
+        `Cliente #${id} no encontrado en tu compañía`,
+      );
     }
 
     const {
@@ -309,7 +337,10 @@ export class ClientsService {
     const byStatus = { pendingApproval: 0, validated: 0, error: 0 };
 
     for (const rawDoc of allCompanyDocs) {
-      const plain = typeof (rawDoc as any).toJSON === 'function' ? (rawDoc as any).toJSON() : rawDoc;
+      const plain =
+        typeof (rawDoc as any).toJSON === 'function'
+          ? (rawDoc as any).toJSON()
+          : rawDoc;
       const evaluation = evaluateClientRoleInDocument(client, plain);
       if (!evaluation.matches) continue;
 
@@ -321,8 +352,16 @@ export class ClientsService {
       });
 
       byRole.all++;
-      if (evaluation.clientRole === 'issuer' || evaluation.clientRole === 'both') byRole.issuer++;
-      if (evaluation.clientRole === 'recipient' || evaluation.clientRole === 'both') byRole.recipient++;
+      if (
+        evaluation.clientRole === 'issuer' ||
+        evaluation.clientRole === 'both'
+      )
+        byRole.issuer++;
+      if (
+        evaluation.clientRole === 'recipient' ||
+        evaluation.clientRole === 'both'
+      )
+        byRole.recipient++;
       if (evaluation.clientRole === 'linked') byRole.linked++;
 
       byTypeMap[normalizedType] = (byTypeMap[normalizedType] || 0) + 1;
@@ -333,9 +372,15 @@ export class ClientsService {
         plain.status === DocumentStatus.PROCESSING
       ) {
         byStatus.pendingApproval++;
-      } else if (plain.status === DocumentStatus.VALIDATED || plain.status === DocumentStatus.PROCESSED) {
+      } else if (
+        plain.status === DocumentStatus.VALIDATED ||
+        plain.status === DocumentStatus.PROCESSED
+      ) {
         byStatus.validated++;
-      } else if (plain.status === DocumentStatus.ERROR || plain.status === DocumentStatus.REJECTED) {
+      } else if (
+        plain.status === DocumentStatus.ERROR ||
+        plain.status === DocumentStatus.REJECTED
+      ) {
         byStatus.error++;
       }
     }
@@ -346,12 +391,24 @@ export class ClientsService {
       const links = await this.documentLinkModel.findAll({
         where: {
           companyId: scopedCompanyId,
-          [Op.or]: [{ sourceDocumentId: relatedIds }, { targetDocumentId: relatedIds }],
+          [Op.or]: [
+            { sourceDocumentId: relatedIds },
+            { targetDocumentId: relatedIds },
+          ],
         },
-        include: [{ model: Document, as: 'sourceDocument', attributes: ['id', 'totalAmount'] }],
+        include: [
+          {
+            model: Document,
+            as: 'sourceDocument',
+            attributes: ['id', 'totalAmount'],
+          },
+        ],
       });
       for (const lnk of links) {
-        const plainLink = typeof (lnk as any).toJSON === 'function' ? (lnk as any).toJSON() : lnk;
+        const plainLink =
+          typeof (lnk as any).toJSON === 'function'
+            ? (lnk as any).toJSON()
+            : lnk;
         const srcList = allLinksByDocId.get(plainLink.sourceDocumentId) || [];
         srcList.push(plainLink);
         allLinksByDocId.set(plainLink.sourceDocumentId, srcList);
@@ -364,38 +421,40 @@ export class ClientsService {
       }
     }
 
-    const enrichedRelated = related.map(({ doc, clientRole, normalizedType }) => {
-      const docLinks = allLinksByDocId.get(doc.id) || [];
-      const linkInputs = docLinks.map((l) => ({
-        sourceDocumentId: l.sourceDocumentId,
-        targetDocumentId: l.targetDocumentId,
-        linkType: l.linkType,
-        appliedAmount: l.appliedAmount,
-        sourceTotalAmount: l.sourceDocument?.totalAmount,
-      }));
-      const balanceSummary = computeDocumentBalanceSummary({
-        documentId: doc.id,
-        documentType: doc.documentType,
-        totalAmount: doc.totalAmount,
-        currentPaymentStatus: doc.paymentStatus,
-        links: linkInputs,
-      });
-      const imputationSummary = computeSourceImputationSummary({
-        documentId: doc.id,
-        documentType: doc.documentType,
-        totalAmount: doc.totalAmount,
-        links: linkInputs,
-      });
+    const enrichedRelated = related.map(
+      ({ doc, clientRole, normalizedType }) => {
+        const docLinks = allLinksByDocId.get(doc.id) || [];
+        const linkInputs = docLinks.map((l) => ({
+          sourceDocumentId: l.sourceDocumentId,
+          targetDocumentId: l.targetDocumentId,
+          linkType: l.linkType,
+          appliedAmount: l.appliedAmount,
+          sourceTotalAmount: l.sourceDocument?.totalAmount,
+        }));
+        const balanceSummary = computeDocumentBalanceSummary({
+          documentId: doc.id,
+          documentType: doc.documentType,
+          totalAmount: doc.totalAmount,
+          currentPaymentStatus: doc.paymentStatus,
+          links: linkInputs,
+        });
+        const imputationSummary = computeSourceImputationSummary({
+          documentId: doc.id,
+          documentType: doc.documentType,
+          totalAmount: doc.totalAmount,
+          links: linkInputs,
+        });
 
-      return {
-        doc,
-        clientRole,
-        normalizedType,
-        linkedCount: docLinks.length,
-        balanceSummary,
-        imputationSummary,
-      };
-    });
+        return {
+          doc,
+          clientRole,
+          normalizedType,
+          linkedCount: docLinks.length,
+          balanceSummary,
+          imputationSummary,
+        };
+      },
+    );
 
     const accountStatement = computeClientAccountStatement(enrichedRelated);
 
@@ -408,8 +467,18 @@ export class ClientsService {
     const filtered = enrichedRelated.filter(
       ({ doc, clientRole, normalizedType, linkedCount, balanceSummary }) => {
         if (requestedType && normalizedType !== requestedType) return false;
-        if (role === 'issuer' && clientRole !== 'issuer' && clientRole !== 'both') return false;
-        if (role === 'recipient' && clientRole !== 'recipient' && clientRole !== 'both') return false;
+        if (
+          role === 'issuer' &&
+          clientRole !== 'issuer' &&
+          clientRole !== 'both'
+        )
+          return false;
+        if (
+          role === 'recipient' &&
+          clientRole !== 'recipient' &&
+          clientRole !== 'both'
+        )
+          return false;
         if (role === 'linked' && clientRole !== 'linked') return false;
         if (status && doc.status !== status) return false;
 
@@ -421,7 +490,10 @@ export class ClientsService {
             ? balanceSummary.derivedPaymentStatus
             : doc.paymentStatus;
           if (paymentStatus === 'UNPAID_OR_PARTIAL') {
-            if (effectivePayStatus !== 'PENDING' && effectivePayStatus !== 'PARTIALLY_PAID') {
+            if (
+              effectivePayStatus !== 'PENDING' &&
+              effectivePayStatus !== 'PARTIALLY_PAID'
+            ) {
               return false;
             }
           } else if (effectivePayStatus !== paymentStatus) {
@@ -456,21 +528,33 @@ export class ClientsService {
     const offset = (page - 1) * limit;
     const paged = filtered
       .slice(offset, offset + limit)
-      .map(({ doc, clientRole, normalizedType, linkedCount, balanceSummary, imputationSummary }) => ({
-        ...doc,
-        clientRole,
-        normalizedDocumentType: normalizedType,
-        linkedCount,
-        balanceSummary,
-        imputationSummary,
-      }));
+      .map(
+        ({
+          doc,
+          clientRole,
+          normalizedType,
+          linkedCount,
+          balanceSummary,
+          imputationSummary,
+        }) => ({
+          ...doc,
+          clientRole,
+          normalizedDocumentType: normalizedType,
+          linkedCount,
+          balanceSummary,
+          imputationSummary,
+        }),
+      );
 
     const typeCounts = Object.entries(byTypeMap)
       .map(([type, count]) => ({ documentType: type, count }))
       .sort((a, b) => b.count - a.count);
 
     return {
-      client: typeof (client as any).toJSON === 'function' ? (client as any).toJSON() : client,
+      client:
+        typeof (client as any).toJSON === 'function'
+          ? (client as any).toJSON()
+          : client,
       data: paged,
       summary: {
         total: byRole.all,
@@ -491,7 +575,9 @@ export class ClientsService {
 
   async create(dto: CreateClientDto, companyId: number, actorUserId: number) {
     const scopedCompanyId = this.assertValidCompanyScope(companyId);
-    const { taxIdFormatted, normalizedTaxId } = this.normalizeOptionalTaxId(dto.taxId);
+    const { taxIdFormatted, normalizedTaxId } = this.normalizeOptionalTaxId(
+      dto.taxId,
+    );
 
     if (normalizedTaxId) {
       const existing = await this.clientModel.findOne({
@@ -533,6 +619,8 @@ export class ClientsService {
           paymentTerms: cleanNullableString(dto.paymentTerms),
           cbu: cleanNullableString(dto.cbu),
           notes: cleanNullableString(dto.notes),
+          isCustomer: dto.isCustomer ?? true,
+          isSupplier: dto.isSupplier ?? false,
           isActive: dto.isActive ?? true,
         } as any,
         { transaction },
@@ -543,7 +631,8 @@ export class ClientsService {
       throw error;
     }
 
-    const linkedDocumentsCount = await this.linkUnassignedDocumentsToClient(client);
+    const linkedDocumentsCount =
+      await this.linkUnassignedDocumentsToClient(client);
 
     await this.auditService.log({
       action: AuditAction.CREATE,
@@ -593,33 +682,56 @@ export class ClientsService {
       where: { id, companyId: scopedCompanyId },
     });
     if (!client) {
-      throw new NotFoundException(`Cliente #${id} no encontrado en tu compañía`);
+      throw new NotFoundException(
+        `Cliente #${id} no encontrado en tu compañía`,
+      );
     }
 
     const updatePayload: any = {};
     if (dto.name !== undefined) updatePayload.name = dto.name.trim();
-    if (dto.tradeName !== undefined) updatePayload.tradeName = cleanNullableString(dto.tradeName);
-    if (dto.taxIdType !== undefined) updatePayload.taxIdType = cleanNullableString(dto.taxIdType);
-    if (dto.taxCondition !== undefined) updatePayload.taxCondition = cleanNullableString(dto.taxCondition);
-    if (dto.iibbNumber !== undefined) updatePayload.iibbNumber = cleanNullableString(dto.iibbNumber);
-    if (dto.iibbCondition !== undefined) updatePayload.iibbCondition = cleanNullableString(dto.iibbCondition);
-    if (dto.erpCode !== undefined) updatePayload.erpCode = cleanNullableString(dto.erpCode);
-    if (dto.contactName !== undefined) updatePayload.contactName = cleanNullableString(dto.contactName);
-    if (dto.email !== undefined) updatePayload.email = cleanNullableString(dto.email);
-    if (dto.phone !== undefined) updatePayload.phone = cleanNullableString(dto.phone);
-    if (dto.secondaryPhone !== undefined) updatePayload.secondaryPhone = cleanNullableString(dto.secondaryPhone);
-    if (dto.address !== undefined) updatePayload.address = cleanNullableString(dto.address);
-    if (dto.city !== undefined) updatePayload.city = cleanNullableString(dto.city);
-    if (dto.province !== undefined) updatePayload.province = cleanNullableString(dto.province);
-    if (dto.postalCode !== undefined) updatePayload.postalCode = cleanNullableString(dto.postalCode);
-    if (dto.country !== undefined) updatePayload.country = cleanNullableString(dto.country);
-    if (dto.paymentTerms !== undefined) updatePayload.paymentTerms = cleanNullableString(dto.paymentTerms);
+    if (dto.tradeName !== undefined)
+      updatePayload.tradeName = cleanNullableString(dto.tradeName);
+    if (dto.taxIdType !== undefined)
+      updatePayload.taxIdType = cleanNullableString(dto.taxIdType);
+    if (dto.taxCondition !== undefined)
+      updatePayload.taxCondition = cleanNullableString(dto.taxCondition);
+    if (dto.iibbNumber !== undefined)
+      updatePayload.iibbNumber = cleanNullableString(dto.iibbNumber);
+    if (dto.iibbCondition !== undefined)
+      updatePayload.iibbCondition = cleanNullableString(dto.iibbCondition);
+    if (dto.erpCode !== undefined)
+      updatePayload.erpCode = cleanNullableString(dto.erpCode);
+    if (dto.isCustomer !== undefined) updatePayload.isCustomer = dto.isCustomer;
+    if (dto.isSupplier !== undefined) updatePayload.isSupplier = dto.isSupplier;
+    if (dto.contactName !== undefined)
+      updatePayload.contactName = cleanNullableString(dto.contactName);
+    if (dto.email !== undefined)
+      updatePayload.email = cleanNullableString(dto.email);
+    if (dto.phone !== undefined)
+      updatePayload.phone = cleanNullableString(dto.phone);
+    if (dto.secondaryPhone !== undefined)
+      updatePayload.secondaryPhone = cleanNullableString(dto.secondaryPhone);
+    if (dto.address !== undefined)
+      updatePayload.address = cleanNullableString(dto.address);
+    if (dto.city !== undefined)
+      updatePayload.city = cleanNullableString(dto.city);
+    if (dto.province !== undefined)
+      updatePayload.province = cleanNullableString(dto.province);
+    if (dto.postalCode !== undefined)
+      updatePayload.postalCode = cleanNullableString(dto.postalCode);
+    if (dto.country !== undefined)
+      updatePayload.country = cleanNullableString(dto.country);
+    if (dto.paymentTerms !== undefined)
+      updatePayload.paymentTerms = cleanNullableString(dto.paymentTerms);
     if (dto.cbu !== undefined) updatePayload.cbu = cleanNullableString(dto.cbu);
-    if (dto.notes !== undefined) updatePayload.notes = cleanNullableString(dto.notes);
+    if (dto.notes !== undefined)
+      updatePayload.notes = cleanNullableString(dto.notes);
     if (dto.isActive !== undefined) updatePayload.isActive = dto.isActive;
 
     if (dto.taxId !== undefined) {
-      const { taxIdFormatted, normalizedTaxId } = this.normalizeOptionalTaxId(dto.taxId);
+      const { taxIdFormatted, normalizedTaxId } = this.normalizeOptionalTaxId(
+        dto.taxId,
+      );
       if (normalizedTaxId) {
         const conflict = await this.clientModel.findOne({
           where: {
@@ -650,9 +762,13 @@ export class ClientsService {
       throw error;
     }
 
-    const linkedDocumentsCount = await this.linkUnassignedDocumentsToClient(client);
+    const linkedDocumentsCount =
+      await this.linkUnassignedDocumentsToClient(client);
     const documentsCount = await this.documentModel.count({
-      where: { companyId: scopedCompanyId, clientId: client.id },
+      where: {
+        companyId: scopedCompanyId,
+        [Op.or]: [{ clientId: client.id }, { supplierId: client.id }],
+      },
     });
 
     await this.auditService.log({
@@ -686,16 +802,23 @@ export class ClientsService {
     };
   }
 
-  async syncDocumentsByTaxId(id: number, companyId: number, actorUserId: number) {
+  async syncDocumentsByTaxId(
+    id: number,
+    companyId: number,
+    actorUserId: number,
+  ) {
     const scopedCompanyId = this.assertValidCompanyScope(companyId);
     const client = await this.clientModel.findOne({
       where: { id, companyId: scopedCompanyId },
     });
     if (!client) {
-      throw new NotFoundException(`Cliente #${id} no encontrado en tu compañía`);
+      throw new NotFoundException(
+        `Cliente #${id} no encontrado en tu compañía`,
+      );
     }
 
-    const linkedDocumentsCount = await this.linkUnassignedDocumentsToClient(client);
+    const linkedDocumentsCount =
+      await this.linkUnassignedDocumentsToClient(client);
 
     if (linkedDocumentsCount > 0) {
       await this.auditService.log({
@@ -724,14 +847,26 @@ export class ClientsService {
       where: { id, companyId: scopedCompanyId },
     });
     if (!client) {
-      throw new NotFoundException(`Cliente #${id} no encontrado en tu compañía`);
+      throw new NotFoundException(
+        `Cliente #${id} no encontrado en tu compañía`,
+      );
     }
 
     const transaction = await this.sequelize.transaction();
     try {
       await this.documentModel.update(
         { clientId: null },
-        { where: { companyId: scopedCompanyId, clientId: client.id }, transaction },
+        {
+          where: { companyId: scopedCompanyId, clientId: client.id },
+          transaction,
+        },
+      );
+      await this.documentModel.update(
+        { supplierId: null },
+        {
+          where: { companyId: scopedCompanyId, supplierId: client.id },
+          transaction,
+        },
       );
       await client.destroy({ transaction });
       await transaction.commit();
@@ -784,7 +919,8 @@ export class ClientsService {
     pushCandidate(params.issuerTaxId);
 
     if (params.rawText) {
-      const matches = params.rawText.match(/\b\d{2}[-\s]?\d{8}[-\s]?\d\b/g) || [];
+      const matches =
+        params.rawText.match(/\b\d{2}[-\s]?\d{8}[-\s]?\d\b/g) || [];
       for (const m of matches) {
         pushCandidate(m);
       }
@@ -800,14 +936,21 @@ export class ClientsService {
       });
 
       for (const candidateDigits of orderedCandidates) {
-        const hit = matchingClients.find((c) => c.normalizedTaxId === candidateDigits);
+        const hit = matchingClients.find(
+          (c) => c.normalizedTaxId === candidateDigits,
+        );
         if (hit) return hit;
       }
     }
 
-    const cleanEmail = cleanNullableString(params.recipientEmail)?.toLowerCase();
+    const cleanEmail = cleanNullableString(
+      params.recipientEmail,
+    )?.toLowerCase();
     const cleanNameKey = normalizeClientNameKey(params.recipientName);
-    if (!cleanEmail && (!cleanNameKey || INVALID_PLACEHOLDER_NAMES.has(cleanNameKey))) {
+    if (
+      !cleanEmail &&
+      (!cleanNameKey || INVALID_PLACEHOLDER_NAMES.has(cleanNameKey))
+    ) {
       return null;
     }
 
@@ -826,7 +969,9 @@ export class ClientsService {
       const byName = activeClients.find(
         (c) =>
           normalizeClientNameKey(c.name) === cleanNameKey ||
-          (c.tradeName ? normalizeClientNameKey(c.tradeName) === cleanNameKey : false),
+          (c.tradeName
+            ? normalizeClientNameKey(c.tradeName) === cleanNameKey
+            : false),
       );
       if (byName) return byName;
     }
@@ -890,13 +1035,24 @@ export class ClientsService {
 
     const rawEmail =
       cleanNullableString(params.recipientEmail) ||
-      pickExtractedAttr(params.extractedData, ['email_cliente', 'correo_cliente', 'email', 'e-mail']);
+      pickExtractedAttr(params.extractedData, [
+        'email_cliente',
+        'correo_cliente',
+        'email',
+        'e-mail',
+      ]);
     const validEmail =
-      rawEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail) ? rawEmail.slice(0, 120) : null;
+      rawEmail && /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(rawEmail)
+        ? rawEmail.slice(0, 120)
+        : null;
 
     const rawPhone =
       cleanNullableString(params.recipientPhone) ||
-      pickExtractedAttr(params.extractedData, ['telefono_cliente', 'telefono', 'teléfono']);
+      pickExtractedAttr(params.extractedData, [
+        'telefono_cliente',
+        'telefono',
+        'teléfono',
+      ]);
 
     const rawContact =
       cleanNullableString(params.responsiblePerson) ||
@@ -913,11 +1069,22 @@ export class ClientsService {
 
     let resolvedCompanyProfile = params.companyProfile ?? null;
     if (!resolvedCompanyProfile) {
-      const companyModel = this.clientModel?.sequelize?.models?.['Company'] as any;
+      const companyModel = this.clientModel?.sequelize?.models?.[
+        'Company'
+      ] as any;
       if (companyModel && typeof companyModel.findByPk === 'function') {
         resolvedCompanyProfile = await companyModel
           .findByPk(companyId, {
-            attributes: ['id', 'name', 'legalName', 'tradeName', 'taxId', 'phone', 'address', 'email'],
+            attributes: [
+              'id',
+              'name',
+              'legalName',
+              'tradeName',
+              'taxId',
+              'phone',
+              'address',
+              'email',
+            ],
             raw: true,
           })
           .catch(() => null);
@@ -939,17 +1106,24 @@ export class ClientsService {
 
     const normalizedDigits = normalizeTaxIdDigits(rawTaxId);
     const validDigits =
-      normalizedDigits.length >= 7 && normalizedDigits.length <= 15 ? normalizedDigits : null;
+      normalizedDigits.length >= 7 && normalizedDigits.length <= 15
+        ? normalizedDigits
+        : null;
 
-    const existingActive = await this.resolveMatchingClientForDocument(companyId, {
-      recipientTaxId: params.recipientTaxId,
-      issuerTaxId: params.issuerTaxId,
-      rawText: params.rawText,
-      recipientName: rawName,
-      recipientEmail: validEmail,
-    });
+    const existingActive = await this.resolveMatchingClientForDocument(
+      companyId,
+      {
+        recipientTaxId: params.recipientTaxId,
+        issuerTaxId: params.issuerTaxId,
+        rawText: params.rawText,
+        recipientName: rawName,
+        recipientEmail: validEmail,
+      },
+    );
 
     if (existingActive) {
+      if (!existingActive.isCustomer)
+        await existingActive.update({ isCustomer: true });
       await this.enrichExistingClientFromDocument(existingActive, {
         validDigits,
         email: validEmail,
@@ -971,6 +1145,9 @@ export class ClientsService {
         where: { companyId, normalizedTaxId: validDigits },
       });
       if (existingAnyStatus) {
+        if (existingAnyStatus.isActive && !existingAnyStatus.isCustomer) {
+          await existingAnyStatus.update({ isCustomer: true });
+        }
         return existingAnyStatus.isActive ? existingAnyStatus : null;
       }
     }
@@ -980,67 +1157,103 @@ export class ClientsService {
     const clientPayload = {
       companyId,
       name: rawName.slice(0, 200),
-      tradeName: cleanNullableString(
-        pickExtractedAttr(params.extractedData, ['nombre_fantasia_cliente', 'fantasia_cliente']),
-      )?.slice(0, 200) || null,
+      tradeName:
+        cleanNullableString(
+          pickExtractedAttr(params.extractedData, [
+            'nombre_fantasia_cliente',
+            'fantasia_cliente',
+          ]),
+        )?.slice(0, 200) || null,
       taxIdType: validDigits ? inferTaxIdType(validDigits) : null,
       taxId: taxIdFormatted ? taxIdFormatted.slice(0, 30) : null,
       normalizedTaxId: validDigits,
-      taxCondition: cleanNullableString(
-        params.taxCondition ||
+      taxCondition:
+        cleanNullableString(
+          params.taxCondition ||
+            pickExtractedAttr(params.extractedData, [
+              'condicion_iva_cliente',
+              'condicion_frente_iva_cliente',
+              'condicion_iva_receptor',
+              'condicion_fiscal',
+            ]),
+        )?.slice(0, 60) || null,
+      iibbNumber:
+        cleanNullableString(
           pickExtractedAttr(params.extractedData, [
-            'condicion_iva_cliente',
-            'condicion_frente_iva_cliente',
-            'condicion_iva_receptor',
-            'condicion_fiscal',
+            'iibb_cliente',
+            'ingresos_brutos_cliente',
+            'nro_iibb_cliente',
           ]),
-      )?.slice(0, 60) || null,
-      iibbNumber: cleanNullableString(
-        pickExtractedAttr(params.extractedData, [
-          'iibb_cliente',
-          'ingresos_brutos_cliente',
-          'nro_iibb_cliente',
-        ]),
-      )?.slice(0, 40) || null,
-      iibbCondition: cleanNullableString(
-        pickExtractedAttr(params.extractedData, ['condicion_iibb_cliente']),
-      )?.slice(0, 60) || null,
-      erpCode: cleanNullableString(
-        pickExtractedAttr(params.extractedData, ['codigo_cliente', 'codigo_erp_cliente']),
-      )?.slice(0, 50) || null,
+        )?.slice(0, 40) || null,
+      iibbCondition:
+        cleanNullableString(
+          pickExtractedAttr(params.extractedData, ['condicion_iibb_cliente']),
+        )?.slice(0, 60) || null,
+      erpCode:
+        cleanNullableString(
+          pickExtractedAttr(params.extractedData, [
+            'codigo_cliente',
+            'codigo_erp_cliente',
+          ]),
+        )?.slice(0, 50) || null,
       contactName: rawContact?.slice(0, 150) || null,
       email: validEmail,
       phone: rawPhone?.slice(0, 50) || null,
-      secondaryPhone: cleanNullableString(
-        pickExtractedAttr(params.extractedData, ['celular_cliente', 'whatsapp_cliente']),
-      )?.slice(0, 50) || null,
+      secondaryPhone:
+        cleanNullableString(
+          pickExtractedAttr(params.extractedData, [
+            'celular_cliente',
+            'whatsapp_cliente',
+          ]),
+        )?.slice(0, 50) || null,
       address: rawAddress?.slice(0, 255) || null,
-      city: cleanNullableString(
-        pickExtractedAttr(params.extractedData, ['localidad_cliente', 'localidad', 'ciudad']),
-      )?.slice(0, 100) || null,
-      province: cleanNullableString(
-        pickExtractedAttr(params.extractedData, ['provincia_cliente', 'provincia']),
-      )?.slice(0, 100) || null,
-      postalCode: cleanNullableString(
-        pickExtractedAttr(params.extractedData, ['codigo_postal_cliente', 'codigo_postal', 'cp']),
-      )?.slice(0, 20) || null,
-      country: cleanNullableString(
-        pickExtractedAttr(params.extractedData, ['pais_cliente', 'pais']),
-      )?.slice(0, 80) || null,
-      paymentTerms: cleanNullableString(params.paymentTerms)?.slice(0, 150) || null,
-      cbu: cleanNullableString(
-        pickExtractedAttr(params.extractedData, ['cbu_cliente', 'cbu']),
-      )?.slice(0, 40) || null,
+      city:
+        cleanNullableString(
+          pickExtractedAttr(params.extractedData, [
+            'localidad_cliente',
+            'localidad',
+            'ciudad',
+          ]),
+        )?.slice(0, 100) || null,
+      province:
+        cleanNullableString(
+          pickExtractedAttr(params.extractedData, [
+            'provincia_cliente',
+            'provincia',
+          ]),
+        )?.slice(0, 100) || null,
+      postalCode:
+        cleanNullableString(
+          pickExtractedAttr(params.extractedData, [
+            'codigo_postal_cliente',
+            'codigo_postal',
+            'cp',
+          ]),
+        )?.slice(0, 20) || null,
+      country:
+        cleanNullableString(
+          pickExtractedAttr(params.extractedData, ['pais_cliente', 'pais']),
+        )?.slice(0, 80) || null,
+      paymentTerms:
+        cleanNullableString(params.paymentTerms)?.slice(0, 150) || null,
+      cbu:
+        cleanNullableString(
+          pickExtractedAttr(params.extractedData, ['cbu_cliente', 'cbu']),
+        )?.slice(0, 40) || null,
       notes: params.sourceDocumentName
         ? `Registrado automáticamente desde comprobante '${params.sourceDocumentName}'`
         : null,
       isActive: true,
+      isCustomer: true,
+      isSupplier: false,
     };
 
     const transaction = await this.sequelize.transaction();
     let created: Client;
     try {
-      created = await this.clientModel.create(clientPayload as any, { transaction });
+      created = await this.clientModel.create(clientPayload as any, {
+        transaction,
+      });
       await transaction.commit();
     } catch (error: any) {
       await transaction.rollback();
@@ -1105,15 +1318,20 @@ export class ClientsService {
       if (!collision) {
         patch.taxId = formatTaxIdDisplay(data.validDigits);
         patch.normalizedTaxId = data.validDigits;
-        if (!client.taxIdType) patch.taxIdType = inferTaxIdType(data.validDigits);
+        if (!client.taxIdType)
+          patch.taxIdType = inferTaxIdType(data.validDigits);
       }
     }
     if (!client.email && data.email) patch.email = data.email;
     if (!client.phone && data.phone) patch.phone = data.phone.slice(0, 50);
-    if (!client.contactName && data.contactName) patch.contactName = data.contactName.slice(0, 150);
-    if (!client.address && data.address) patch.address = data.address.slice(0, 255);
-    if (!client.taxCondition && data.taxCondition) patch.taxCondition = data.taxCondition.slice(0, 60);
-    if (!client.paymentTerms && data.paymentTerms) patch.paymentTerms = data.paymentTerms.slice(0, 150);
+    if (!client.contactName && data.contactName)
+      patch.contactName = data.contactName.slice(0, 150);
+    if (!client.address && data.address)
+      patch.address = data.address.slice(0, 255);
+    if (!client.taxCondition && data.taxCondition)
+      patch.taxCondition = data.taxCondition.slice(0, 60);
+    if (!client.paymentTerms && data.paymentTerms)
+      patch.paymentTerms = data.paymentTerms.slice(0, 150);
 
     if (Object.keys(patch).length > 0) {
       await client.update(patch).catch(() => null);
@@ -1127,57 +1345,55 @@ export class ClientsService {
   async linkUnassignedDocumentsToClient(client: Client): Promise<number> {
     if (!client.isActive) return 0;
 
-    const unlinkedDocs = await this.documentModel.findAll({
+    const candidateDocs = await this.documentModel.findAll({
       where: {
         companyId: client.companyId,
-        clientId: null,
+        [Op.or]: [{ clientId: null }, { supplierId: null }],
       },
-      attributes: ['id', 'recipientName', 'recipientEmail', 'recipientTaxId', 'issuerTaxId', 'rawText'],
+      attributes: [
+        'id',
+        'documentType',
+        'fiscalDirection',
+        'clientId',
+        'supplierId',
+        'issuerName',
+        'issuerTaxId',
+        'recipientName',
+        'recipientEmail',
+        'recipientTaxId',
+        'rawText',
+      ],
       limit: 500,
     });
 
-    const clientNameKey = normalizeClientNameKey(client.name);
-    const clientTradeKey = client.tradeName ? normalizeClientNameKey(client.tradeName) : '';
-    const clientEmail = cleanNullableString(client.email)?.toLowerCase();
-
-    const idsToLink: number[] = [];
-    for (const doc of unlinkedDocs) {
-      const matchedByTax =
-        client.normalizedTaxId && this.documentMatchesTaxId(doc, client.normalizedTaxId);
-      const docEmail = cleanNullableString(doc.recipientEmail)?.toLowerCase();
-      const matchedByEmail = Boolean(clientEmail && docEmail && clientEmail === docEmail);
-      const docNameKey = normalizeClientNameKey(doc.recipientName);
-      const matchedByName = Boolean(
-        docNameKey &&
-          ((clientNameKey && docNameKey === clientNameKey) ||
-            (clientTradeKey && docNameKey === clientTradeKey)),
-      );
-
-      if (matchedByTax || matchedByEmail || matchedByName) {
-        idsToLink.push(doc.id);
-      }
-    }
-
-    if (idsToLink.length === 0) return 0;
-
-    await this.documentModel.update(
-      { clientId: client.id },
-      { where: { companyId: client.companyId, id: { [Op.in]: idsToLink } } },
+    const { customerDocumentIds, supplierDocumentIds } = selectDocumentsToLink(
+      client,
+      candidateDocs,
     );
 
-    return idsToLink.length;
-  }
-
-  private documentMatchesTaxId(
-    doc: Pick<Document, 'recipientTaxId' | 'issuerTaxId' | 'rawText'>,
-    targetDigits: string,
-  ): boolean {
-    if (normalizeTaxIdDigits(doc.recipientTaxId) === targetDigits) return true;
-    if (normalizeTaxIdDigits(doc.issuerTaxId) === targetDigits) return true;
-    if (doc.rawText) {
-      const matches = doc.rawText.match(/\b\d{2}[-\s]?\d{8}[-\s]?\d\b/g) || [];
-      return matches.some((m) => normalizeTaxIdDigits(m) === targetDigits);
+    if (customerDocumentIds.length > 0) {
+      await this.documentModel.update(
+        { clientId: client.id },
+        {
+          where: {
+            companyId: client.companyId,
+            id: { [Op.in]: customerDocumentIds },
+          },
+        },
+      );
     }
-    return false;
+    if (supplierDocumentIds.length > 0) {
+      await this.documentModel.update(
+        { supplierId: client.id },
+        {
+          where: {
+            companyId: client.companyId,
+            id: { [Op.in]: supplierDocumentIds },
+          },
+        },
+      );
+    }
+
+    return customerDocumentIds.length + supplierDocumentIds.length;
   }
 }

@@ -30,18 +30,23 @@ export function extractDiscountInputFromMetadata(
   discountPercent: number | null;
   grossSubtotal: number | null;
 } {
-  const attrs = extractedData?.attributes && typeof extractedData.attributes === 'object'
-    ? extractedData.attributes
-    : {};
-  const amounts = extractedData?.amounts && typeof extractedData.amounts === 'object'
-    ? extractedData.amounts
-    : {};
+  const attrs =
+    extractedData?.attributes && typeof extractedData.attributes === 'object'
+      ? extractedData.attributes
+      : {};
+  const amounts =
+    extractedData?.amounts && typeof extractedData.amounts === 'object'
+      ? extractedData.amounts
+      : {};
   const custom = formData && typeof formData === 'object' ? formData : {};
 
   const parseLooseNumber = (val: unknown): number | null => {
     if (val === null || val === undefined || val === '') return null;
     if (typeof val === 'number') return Number.isFinite(val) ? val : null;
-    const cleaned = String(val).replace(/[%$\s]/g, '').replace(/,/g, '.').trim();
+    const cleaned = String(val)
+      .replace(/[%$\s]/g, '')
+      .replace(/,/g, '.')
+      .trim();
     if (!cleaned) return null;
     const num = Number(cleaned);
     return Number.isFinite(num) ? num : null;
@@ -70,9 +75,10 @@ export function extractDiscountInputFromMetadata(
 
   return {
     discountAmount: discountAmount !== null ? Math.abs(discountAmount) : null,
-    discountPercent: discountPercent !== null && discountPercent > 0 && discountPercent < 100
-      ? discountPercent
-      : null,
+    discountPercent:
+      discountPercent !== null && discountPercent > 0 && discountPercent < 100
+        ? discountPercent
+        : null,
     grossSubtotal,
   };
 }
@@ -103,7 +109,11 @@ export function isValidArgentineCuit(taxId?: string | null): boolean {
 
   const digits = normalizeTaxIdDigits(raw);
   if (digits.length === 0) return true;
-  if (!raw.includes('-') && !raw.includes('/') && (digits.length === 7 || digits.length === 8)) {
+  if (
+    !raw.includes('-') &&
+    !raw.includes('/') &&
+    (digits.length === 7 || digits.length === 8)
+  ) {
     return true; // DNI sin guiones
   }
   if (digits.length !== 11) return false;
@@ -143,7 +153,9 @@ export function normalizeFiscalNumberKey(
   return digitGroups.map((g) => g.replace(/^0+/, '') || '0').join('-');
 }
 
-function toNullableNumber(val: number | string | null | undefined): number | null {
+function toNullableNumber(
+  val: number | string | null | undefined,
+): number | null {
   if (val === null || val === undefined || val === '') return null;
   const parsed = Number(val);
   return Number.isFinite(parsed) ? parsed : null;
@@ -180,7 +192,13 @@ export function checkAmountConsistency(
 
   // Si solo vino netAmount sin IVA ni exento en un comprobante sin discriminar,
   // evitar falso positivo cuando net === total (cubierto por diff <= 1) o cuando no vino taxAmount pero net < total.
-  if (tax === null && exempt === null && other === null && net !== null && net < total) {
+  if (
+    tax === null &&
+    exempt === null &&
+    other === null &&
+    net !== null &&
+    net < total
+  ) {
     return null;
   }
 
@@ -201,7 +219,13 @@ export function checkAmountConsistency(
     }
     if (grossSubtotal !== null) {
       const fromGross = Number(
-        (grossSubtotal - discount + (tax || 0) + (exempt || 0) + (other || 0)).toFixed(2),
+        (
+          grossSubtotal -
+          discount +
+          (tax || 0) +
+          (exempt || 0) +
+          (other || 0)
+        ).toFixed(2),
       );
       if (Math.abs(fromGross - total) <= 1.0) {
         return null;
@@ -215,7 +239,9 @@ export function checkAmountConsistency(
     const totalWithNetPct = Number(
       (netAfterPct + (tax || 0) + (exempt || 0) + (other || 0)).toFixed(2),
     );
-    const totalWithGlobalPct = Number((baseSum * (1 - discountPct / 100)).toFixed(2));
+    const totalWithGlobalPct = Number(
+      (baseSum * (1 - discountPct / 100)).toFixed(2),
+    );
     if (
       Math.abs(totalWithNetPct - total) <= 1.0 ||
       Math.abs(totalWithGlobalPct - total) <= 1.0
@@ -224,14 +250,16 @@ export function checkAmountConsistency(
     }
   }
 
-  const effectiveComputed = discount > 0 ? Number((baseSum - discount).toFixed(2)) : baseSum;
+  const effectiveComputed =
+    discount > 0 ? Number((baseSum - discount).toFixed(2)) : baseSum;
 
   return {
     code: 'AMOUNT_MISMATCH',
     severity: 'warning',
-    message: discount > 0
-      ? `Descuadre en totales: componentes menos descuento (${effectiveComputed.toLocaleString('es-AR', { minimumFractionDigits: 2 })}) difiere del total (${total.toLocaleString('es-AR', { minimumFractionDigits: 2 })}).`
-      : `Descuadre en totales: la suma de componentes (${baseSum.toLocaleString('es-AR', { minimumFractionDigits: 2 })}) difiere del total (${total.toLocaleString('es-AR', { minimumFractionDigits: 2 })}).`,
+    message:
+      discount > 0
+        ? `Descuadre en totales: componentes menos descuento (${effectiveComputed.toLocaleString('es-AR', { minimumFractionDigits: 2 })}) difiere del total (${total.toLocaleString('es-AR', { minimumFractionDigits: 2 })}).`
+        : `Descuadre en totales: la suma de componentes (${baseSum.toLocaleString('es-AR', { minimumFractionDigits: 2 })}) difiere del total (${total.toLocaleString('es-AR', { minimumFractionDigits: 2 })}).`,
   };
 }
 
@@ -281,8 +309,12 @@ export function buildDocumentValidationWarnings(
  * Determina si un tipo de documento corresponde normalmente a un comprobante no pagable
  * directamente (ej. remito de entrega o legajo RRHH).
  */
-export function resolveDefaultPaymentStatus(documentType?: string | null): 'PENDING' | 'NOT_APPLICABLE' {
-  const normalized = String(documentType || '').toLowerCase().trim();
+export function resolveDefaultPaymentStatus(
+  documentType?: string | null,
+): 'PENDING' | 'NOT_APPLICABLE' {
+  const normalized = String(documentType || '')
+    .toLowerCase()
+    .trim();
   if (
     normalized === 'remito' ||
     normalized === 'legajo' ||

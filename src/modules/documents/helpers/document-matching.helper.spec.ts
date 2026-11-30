@@ -28,7 +28,9 @@ describe('document-matching.helper', () => {
       linkType: DocumentLinkType.CREDIT_NOTE_ADJUSTMENT,
       swapDirection: false,
     });
-    expect(resolveLinkDirectionAndType('transferencia_pago', 'orden_pago')).toEqual({
+    expect(
+      resolveLinkDirectionAndType('transferencia_pago', 'orden_pago'),
+    ).toEqual({
       linkType: DocumentLinkType.PAYMENT_EXECUTION,
       swapDirection: false,
     });
@@ -44,7 +46,11 @@ describe('document-matching.helper', () => {
         totalAmount: 100000,
         formData: {
           appliedVouchers: [
-            { voucherType: 'Factura A', voucherNumber: '0001-00004521', appliedAmount: 60000 },
+            {
+              voucherType: 'Factura A',
+              voucherNumber: '0001-00004521',
+              appliedAmount: 60000,
+            },
           ],
         },
       },

@@ -1,4 +1,7 @@
-import { DocumentPaymentStatus, DocumentStatus } from '../../documents/document.model';
+import {
+  DocumentPaymentStatus,
+  DocumentStatus,
+} from '../../documents/document.model';
 import { DocumentLinkType } from '../../documents/models/document-link.model';
 import {
   computeDocumentBalanceSummary,
@@ -40,23 +43,48 @@ describe('client-account-statement.helper', () => {
 
     const statement = computeClientAccountStatement([
       {
-        doc: { id: 101, status: DocumentStatus.VALIDATED, documentType: 'factura', totalAmount: 100000 },
+        doc: {
+          id: 101,
+          status: DocumentStatus.VALIDATED,
+          documentType: 'factura',
+          totalAmount: 100000,
+        },
         clientRole: 'recipient',
         normalizedType: 'factura',
         linkedCount: 1,
         balanceSummary: fc1Balance,
-        imputationSummary: { isPaymentSource: false, totalAmount: 100000, imputedAmount: 0, unappliedAmount: 0 },
+        imputationSummary: {
+          isPaymentSource: false,
+          totalAmount: 100000,
+          imputedAmount: 0,
+          unappliedAmount: 0,
+        },
       },
       {
-        doc: { id: 102, status: DocumentStatus.VALIDATED, documentType: 'factura', totalAmount: 50000 },
+        doc: {
+          id: 102,
+          status: DocumentStatus.VALIDATED,
+          documentType: 'factura',
+          totalAmount: 50000,
+        },
         clientRole: 'recipient',
         normalizedType: 'factura',
         linkedCount: 0,
         balanceSummary: fc2Balance,
-        imputationSummary: { isPaymentSource: false, totalAmount: 50000, imputedAmount: 0, unappliedAmount: 0 },
+        imputationSummary: {
+          isPaymentSource: false,
+          totalAmount: 50000,
+          imputedAmount: 0,
+          unappliedAmount: 0,
+        },
       },
       {
-        doc: { id: 201, status: DocumentStatus.VALIDATED, documentType: 'recibo', totalAmount: 90000 },
+        doc: {
+          id: 201,
+          status: DocumentStatus.VALIDATED,
+          documentType: 'recibo',
+          totalAmount: 90000,
+        },
         clientRole: 'recipient',
         normalizedType: 'recibo',
         linkedCount: 1,
@@ -74,7 +102,12 @@ describe('client-account-statement.helper', () => {
         imputationSummary: rec1Imp,
       },
       {
-        doc: { id: 301, status: DocumentStatus.VALIDATED, documentType: 'remito', totalAmount: 0 },
+        doc: {
+          id: 301,
+          status: DocumentStatus.VALIDATED,
+          documentType: 'remito',
+          totalAmount: 0,
+        },
         clientRole: 'recipient',
         normalizedType: 'remito',
         linkedCount: 0,
@@ -89,7 +122,12 @@ describe('client-account-statement.helper', () => {
           overpaidAmount: 0,
           derivedPaymentStatus: DocumentPaymentStatus.NOT_APPLICABLE,
         },
-        imputationSummary: { isPaymentSource: false, totalAmount: 0, imputedAmount: 0, unappliedAmount: 0 },
+        imputationSummary: {
+          isPaymentSource: false,
+          totalAmount: 0,
+          imputedAmount: 0,
+          unappliedAmount: 0,
+        },
       },
     ]);
 

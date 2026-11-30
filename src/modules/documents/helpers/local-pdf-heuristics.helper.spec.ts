@@ -27,27 +27,43 @@ describe('local-pdf-heuristics.helper', () => {
       'Importe Total: $ 25.000,00',
     ].join('\n');
 
-    const res = extractUniversalHeuristicsFromText(sample, 'nc_devolucion.pdf', 1);
+    const res = extractUniversalHeuristicsFromText(
+      sample,
+      'nc_devolucion.pdf',
+      1,
+    );
     expect(res.documentType).toBe('nota_credito');
   });
 
   it('corrige factura hacia nota_debito si codigo_arca o cabecera corresponden a ND ARCA', () => {
     expect(
-      refineArcaDocumentType('factura_a', 'ORIGINAL NOTA DE DEBITO A COD. 002', {
-        codigo_arca: '002',
-      }),
+      refineArcaDocumentType(
+        'factura_a',
+        'ORIGINAL NOTA DE DEBITO A COD. 002',
+        {
+          codigo_arca: '002',
+        },
+      ),
     ).toBe('nota_debito');
 
     expect(
-      refineArcaDocumentType('factura', 'NOTA DE CREDITO ELECTRONICA MiPyME COD. 203', {
-        subtipo_fiscal: 'Nota de Crédito',
-      }),
+      refineArcaDocumentType(
+        'factura',
+        'NOTA DE CREDITO ELECTRONICA MiPyME COD. 203',
+        {
+          subtipo_fiscal: 'Nota de Crédito',
+        },
+      ),
     ).toBe('nota_credito');
 
     expect(
-      refineArcaDocumentType('transferencia_pago', 'Help Copies A Codigo 01 COMPROBANTE FACTURA', {
-        codigo_arca: '001',
-      }),
+      refineArcaDocumentType(
+        'transferencia_pago',
+        'Help Copies A Codigo 01 COMPROBANTE FACTURA',
+        {
+          codigo_arca: '001',
+        },
+      ),
     ).toBe('factura');
   });
 
@@ -62,7 +78,11 @@ describe('local-pdf-heuristics.helper', () => {
       'CAE N°: 74481234567890',
     ].join('\n');
 
-    const res = extractUniversalHeuristicsFromText(sample, 'FAC_A0000800041950.pdf', 1);
+    const res = extractUniversalHeuristicsFromText(
+      sample,
+      'FAC_A0000800041950.pdf',
+      1,
+    );
     expect(res.documentType).toBe('factura');
   });
 });

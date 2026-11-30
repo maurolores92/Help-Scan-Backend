@@ -4,7 +4,11 @@ import { Op, WhereOptions } from 'sequelize';
 import { Users } from '../../users/users.model';
 import { Role } from '../../role/role.model';
 import { Plan } from '../../plans/plan.model';
-import { Company, CompanyStatus, DEFAULT_ENABLED_MODULES } from '../company.model';
+import {
+  Company,
+  CompanyStatus,
+  DEFAULT_ENABLED_MODULES,
+} from '../company.model';
 import { CreateCompanyDto } from '../dto/create-company.dto';
 import { QueryCompanyDto } from '../dto/query-company.dto';
 
@@ -41,8 +45,7 @@ export const prepareInitialCompanyAdmin = async (
   }
 
   const adminUsername = (
-    dto.adminUsername ||
-    `admin_${normalizedSlug.replace(/[^a-zA-Z0-9]/g, '_')}`
+    dto.adminUsername || `admin_${normalizedSlug.replace(/[^a-zA-Z0-9]/g, '_')}`
   )
     .toLowerCase()
     .trim();
@@ -91,7 +94,9 @@ export const buildCompanyCreationAttributes = (
   assignedPlan: Plan | null,
 ) => {
   const useCustom = Boolean(dto.useCustomLimits);
-  const customDocs = useCustom ? (dto.maxDocuments ?? dto.maxPages ?? null) : null;
+  const customDocs = useCustom
+    ? (dto.maxDocuments ?? dto.maxPages ?? null)
+    : null;
   const customStorageMb =
     useCustom && customDocs !== null && Number(customDocs) > 0
       ? Math.max(1, Math.round((Number(customDocs) / 1000) * 1024))
@@ -106,7 +111,9 @@ export const buildCompanyCreationAttributes = (
     planId: assignedPlan?.id ?? null,
     useCustomLimits: useCustom,
     maxUsers: useCustom
-      ? (dto.maxUsers !== undefined ? dto.maxUsers : (assignedPlan?.maxUsers ?? 10))
+      ? dto.maxUsers !== undefined
+        ? dto.maxUsers
+        : (assignedPlan?.maxUsers ?? 10)
       : (dto.maxUsers ?? assignedPlan?.maxUsers ?? 10),
     maxPages: customDocs,
     maxDocuments: customDocs,
@@ -122,7 +129,9 @@ export const buildCompanyCreationAttributes = (
 /**
  * Construye el filtro `WhereOptions` de búsqueda y estado para el listado de compañías.
  */
-export const buildCompanySearchWhere = (query: QueryCompanyDto): WhereOptions<Company> => {
+export const buildCompanySearchWhere = (
+  query: QueryCompanyDto,
+): WhereOptions<Company> => {
   const { search, status } = query;
   const where: WhereOptions<Company> = {};
 

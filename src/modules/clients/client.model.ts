@@ -189,6 +189,27 @@ export class Client extends Model {
   })
   declare isActive: boolean;
 
+  /** La contraparte recibe comprobantes emitidos por la empresa (cliente). */
+  @Column({
+    type: DataType.BOOLEAN,
+    allowNull: false,
+    defaultValue: true,
+    field: 'is_customer',
+  })
+  declare isCustomer: boolean;
+
+  /** La contraparte emite comprobantes que recibe la empresa (proveedor). */
+  @Column({
+    type: DataType.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    field: 'is_supplier',
+  })
+  declare isSupplier: boolean;
+
   @HasMany(() => Document, { foreignKey: 'clientId', constraints: false })
   declare documents: Document[];
+
+  @HasMany(() => Document, { foreignKey: 'supplierId', constraints: false })
+  declare supplierDocuments: Document[];
 }

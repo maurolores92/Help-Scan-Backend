@@ -54,13 +54,41 @@ export interface DocumentValidationWarning {
 }
 
 export const DocumentStatusInfo = {
-  [DocumentStatus.PENDING]: { value: DocumentStatus.PENDING, label: 'En Cola OCR', color: 'secondary' },
-  [DocumentStatus.PROCESSING]: { value: DocumentStatus.PROCESSING, label: 'Extrayendo con IA', color: 'info' },
-  [DocumentStatus.PENDING_APPROVAL]: { value: DocumentStatus.PENDING_APPROVAL, label: 'Pendiente de Aprobación', color: 'warning' },
-  [DocumentStatus.VALIDATED]: { value: DocumentStatus.VALIDATED, label: 'Validado', color: 'success' },
-  [DocumentStatus.PROCESSED]: { value: DocumentStatus.PROCESSED, label: 'Procesado', color: 'success' },
-  [DocumentStatus.REJECTED]: { value: DocumentStatus.REJECTED, label: 'Rechazado', color: 'error' },
-  [DocumentStatus.ERROR]: { value: DocumentStatus.ERROR, label: 'Error', color: 'error' },
+  [DocumentStatus.PENDING]: {
+    value: DocumentStatus.PENDING,
+    label: 'En Cola OCR',
+    color: 'secondary',
+  },
+  [DocumentStatus.PROCESSING]: {
+    value: DocumentStatus.PROCESSING,
+    label: 'Extrayendo con IA',
+    color: 'info',
+  },
+  [DocumentStatus.PENDING_APPROVAL]: {
+    value: DocumentStatus.PENDING_APPROVAL,
+    label: 'Pendiente de Aprobación',
+    color: 'warning',
+  },
+  [DocumentStatus.VALIDATED]: {
+    value: DocumentStatus.VALIDATED,
+    label: 'Validado',
+    color: 'success',
+  },
+  [DocumentStatus.PROCESSED]: {
+    value: DocumentStatus.PROCESSED,
+    label: 'Procesado',
+    color: 'success',
+  },
+  [DocumentStatus.REJECTED]: {
+    value: DocumentStatus.REJECTED,
+    label: 'Rechazado',
+    color: 'error',
+  },
+  [DocumentStatus.ERROR]: {
+    value: DocumentStatus.ERROR,
+    label: 'Error',
+    color: 'error',
+  },
 };
 
 @Table({
@@ -608,7 +636,22 @@ export class Document extends Model {
   @BelongsTo(() => Client, { foreignKey: 'clientId', constraints: false })
   declare client: Client | null;
 
-  @HasOne(() => DocumentFormRecord, { foreignKey: 'documentId', onDelete: 'CASCADE' })
+  /** Proveedor del comprobante (emisor de un recibido, o destinatario de una OC emitida). */
+  @ForeignKey(() => Client)
+  @Column({
+    type: DataType.INTEGER,
+    allowNull: true,
+    field: 'supplier_id',
+  })
+  declare supplierId: number | null;
+
+  @BelongsTo(() => Client, { foreignKey: 'supplierId', constraints: false })
+  declare supplier: Client | null;
+
+  @HasOne(() => DocumentFormRecord, {
+    foreignKey: 'documentId',
+    onDelete: 'CASCADE',
+  })
   declare formRecord: DocumentFormRecord | null;
 
   @Column({
@@ -621,6 +664,9 @@ export class Document extends Model {
 
   @Column(DataType.VIRTUAL)
   get statusInfo() {
-    return DocumentStatusInfo[this.getDataValue('status') as DocumentStatus] || DocumentStatusInfo[DocumentStatus.PENDING];
+    return (
+      DocumentStatusInfo[this.getDataValue('status') as DocumentStatus] ||
+      DocumentStatusInfo[DocumentStatus.PENDING]
+    );
   }
 }

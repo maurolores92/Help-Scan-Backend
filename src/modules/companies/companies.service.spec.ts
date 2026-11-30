@@ -88,7 +88,10 @@ describe('CompaniesService', () => {
 
   it('debe lanzar BadRequestException si el slug ya existe', async () => {
     // Arrange
-    companyModelMock.findOne.mockResolvedValueOnce({ id: 1, slug: 'empresa-test' });
+    companyModelMock.findOne.mockResolvedValueOnce({
+      id: 1,
+      slug: 'empresa-test',
+    });
 
     // Act & Assert
     await expect(
@@ -118,10 +121,25 @@ describe('CompaniesService', () => {
       companyId: 1,
       users: { current: 3, max: 15, unlimited: false, percentage: 20 },
       documents: { current: 10, max: 500, unlimited: false, percentage: 2 },
-      storageMb: { current: 12.5, max: 2048, unlimited: false, percentage: 1, currentBytes: 13107200 },
-      aiQueries: { current: 0, max: 250, unlimited: false, percentage: 0, period: '2026-10', tokensUsed: 0 },
+      storageMb: {
+        current: 12.5,
+        max: 2048,
+        unlimited: false,
+        percentage: 1,
+        currentBytes: 13107200,
+      },
+      aiQueries: {
+        current: 0,
+        max: 250,
+        unlimited: false,
+        percentage: 0,
+        period: '2026-10',
+        tokensUsed: 0,
+      },
     });
-    tenantQuotasServiceMock.getBatchQuotaSummaries.mockResolvedValueOnce(summaryMap);
+    tenantQuotasServiceMock.getBatchQuotaSummaries.mockResolvedValueOnce(
+      summaryMap,
+    );
 
     // Act
     const result = await service.findAll({ page: 1, limit: 10 });
@@ -142,13 +160,19 @@ describe('CompaniesService', () => {
       isTrial: true,
       trialEndsAt: new Date(Date.now() - 10000),
       update: jest.fn().mockResolvedValue(undefined),
-      toJSON: () => ({ id: 5, name: 'Empresa Inactiva', status: CompanyStatus.ACTIVE }),
+      toJSON: () => ({
+        id: 5,
+        name: 'Empresa Inactiva',
+        status: CompanyStatus.ACTIVE,
+      }),
     };
 
     companyModelMock.findByPk.mockResolvedValue(mockCompany);
 
     jest.spyOn(Users, 'update').mockResolvedValue([1] as any);
-    jest.spyOn(Role, 'findOne').mockResolvedValue({ id: 3, slug: 'company_admin' } as any);
+    jest
+      .spyOn(Role, 'findOne')
+      .mockResolvedValue({ id: 3, slug: 'company_admin' } as any);
 
     const result = await service.changeStatus(5, CompanyStatus.ACTIVE, 1);
 
@@ -179,7 +203,11 @@ describe('CompaniesService', () => {
       slug: 'empresa-activa',
       status: CompanyStatus.ACTIVE,
       update: jest.fn().mockResolvedValue(undefined),
-      toJSON: () => ({ id: 8, name: 'Empresa Activa', status: CompanyStatus.SUSPENDED }),
+      toJSON: () => ({
+        id: 8,
+        name: 'Empresa Activa',
+        status: CompanyStatus.SUSPENDED,
+      }),
     };
 
     companyModelMock.findByPk.mockResolvedValue(mockCompany);
@@ -217,7 +245,9 @@ describe('CompaniesService', () => {
       Users: makeModelMock('Users', [{ id: 10 }, { id: 11 }]),
       Role: makeModelMock('Role', [{ id: 20 }]),
       Document: makeModelMock('Document', [{ id: 30 }]),
-      FtpDevice: makeModelMock('FtpDevice', [{ id: 40, username: 'hp_scanner_2' }]),
+      FtpDevice: makeModelMock('FtpDevice', [
+        { id: 40, username: 'hp_scanner_2' },
+      ]),
       EmailMessage: makeModelMock('EmailMessage'),
       WhatsappMessage: makeModelMock('WhatsappMessage'),
       TelegramMessage: makeModelMock('TelegramMessage'),
@@ -251,7 +281,11 @@ describe('CompaniesService', () => {
       destroy: jest.fn().mockImplementation(async () => {
         callOrder.push('destroy:Company');
       }),
-      toJSON: () => ({ id: 2, name: 'MauroDEV', status: CompanyStatus.SUSPENDED }),
+      toJSON: () => ({
+        id: 2,
+        name: 'MauroDEV',
+        status: CompanyStatus.SUSPENDED,
+      }),
     };
 
     companyModelMock.findByPk.mockResolvedValueOnce(mockCompany);
@@ -283,9 +317,9 @@ describe('CompaniesService', () => {
     expect(callOrder.indexOf('destroy:AuditLog')).toBeLessThan(
       callOrder.indexOf('destroy:Users'),
     );
-    expect(ftpDevicesServiceMock.deleteExternalVirtualUsers).toHaveBeenCalledWith([
-      'hp_scanner_2',
-    ]);
+    expect(
+      ftpDevicesServiceMock.deleteExternalVirtualUsers,
+    ).toHaveBeenCalledWith(['hp_scanner_2']);
     expect(auditServiceMock.log).toHaveBeenCalledWith(
       expect.objectContaining({
         entity: 'Company',
@@ -301,10 +335,27 @@ describe('CompaniesService', () => {
     process.env.STORAGE_ROOT_PATH = tempRoot;
 
     try {
-      const targetTenantVault = join(tempRoot, 'tenancy', 'company_2_maurodev', 'vault', '2026', '11');
-      const targetTenantImages = join(tempRoot, 'tenancy', 'company_2_maurodev', 'images');
+      const targetTenantVault = join(
+        tempRoot,
+        'tenancy',
+        'company_2_maurodev',
+        'vault',
+        '2026',
+        '11',
+      );
+      const targetTenantImages = join(
+        tempRoot,
+        'tenancy',
+        'company_2_maurodev',
+        'images',
+      );
       const targetLegacyDir = join(tempRoot, 'tenancy', '2');
-      const otherTenantDir = join(tempRoot, 'tenancy', 'company_3_otra', 'vault');
+      const otherTenantDir = join(
+        tempRoot,
+        'tenancy',
+        'company_3_otra',
+        'vault',
+      );
       const companiesLogosDir = join(tempRoot, 'companies');
       const usersAvatarsDir = join(tempRoot, 'users');
 
@@ -326,7 +377,14 @@ describe('CompaniesService', () => {
       const avatarFile = join(usersAvatarsDir, 'user-10.png');
       const otherPdf = join(otherTenantDir, 'intacto.pdf');
 
-      for (const f of [pdfFile, imgFile, legacyFile, logoFile, avatarFile, otherPdf]) {
+      for (const f of [
+        pdfFile,
+        imgFile,
+        legacyFile,
+        logoFile,
+        avatarFile,
+        otherPdf,
+      ]) {
         writeFileSync(f, 'test-content');
       }
 
@@ -343,7 +401,9 @@ describe('CompaniesService', () => {
 
       expect(result.removedDirectories).toBeGreaterThanOrEqual(2);
       expect(result.removedFiles).toBe(2);
-      expect(existsSync(join(tempRoot, 'tenancy', 'company_2_maurodev'))).toBe(false);
+      expect(existsSync(join(tempRoot, 'tenancy', 'company_2_maurodev'))).toBe(
+        false,
+      );
       expect(existsSync(targetLegacyDir)).toBe(false);
       expect(existsSync(logoFile)).toBe(false);
       expect(existsSync(avatarFile)).toBe(false);
@@ -384,7 +444,9 @@ describe('CompaniesService', () => {
       fiscalDirection: 'UNKNOWN',
       fiscalDirectionManual: false,
       clientId: 12,
-      update: jest.fn().mockImplementation(async (patch) => Object.assign(emittedDoc, patch)),
+      update: jest
+        .fn()
+        .mockImplementation(async (patch) => Object.assign(emittedDoc, patch)),
     };
     const receivedDoc: any = {
       id: 102,
@@ -393,7 +455,9 @@ describe('CompaniesService', () => {
       fiscalDirection: 'UNKNOWN',
       fiscalDirectionManual: false,
       clientId: 99,
-      update: jest.fn().mockImplementation(async (patch) => Object.assign(receivedDoc, patch)),
+      update: jest
+        .fn()
+        .mockImplementation(async (patch) => Object.assign(receivedDoc, patch)),
     };
 
     companyModelMock.findByPk

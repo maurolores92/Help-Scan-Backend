@@ -47,7 +47,11 @@ const PAYMENT_SOURCE_BUCKETS = new Set([
   'certificado_retencion',
 ]);
 
-const PAYABLE_TARGET_BUCKETS = new Set(['factura', 'ticket_fiscal', 'nota_debito']);
+const PAYABLE_TARGET_BUCKETS = new Set([
+  'factura',
+  'ticket_fiscal',
+  'nota_debito',
+]);
 
 /**
  * Normaliza un número de comprobante (opcionalmente con punto de venta) a formato
@@ -93,10 +97,18 @@ export function voucherCodesMatch(
 
   const leftParts = leftCode.split('-');
   const rightParts = rightCode.split('-');
-  if (leftParts.length === 1 && rightParts.length === 2 && leftParts[0] === rightParts[1]) {
+  if (
+    leftParts.length === 1 &&
+    rightParts.length === 2 &&
+    leftParts[0] === rightParts[1]
+  ) {
     return 'suffix';
   }
-  if (rightParts.length === 1 && leftParts.length === 2 && rightParts[0] === leftParts[1]) {
+  if (
+    rightParts.length === 1 &&
+    leftParts.length === 2 &&
+    rightParts[0] === leftParts[1]
+  ) {
     return 'suffix';
   }
   return null;
@@ -113,52 +125,94 @@ export function resolveLinkDirectionAndType(
   const b = normalizeDocumentTypeBucket(secondDocType);
 
   if (a === 'nota_credito' && PAYABLE_TARGET_BUCKETS.has(b)) {
-    return { linkType: DocumentLinkType.CREDIT_NOTE_ADJUSTMENT, swapDirection: false };
+    return {
+      linkType: DocumentLinkType.CREDIT_NOTE_ADJUSTMENT,
+      swapDirection: false,
+    };
   }
   if (b === 'nota_credito' && PAYABLE_TARGET_BUCKETS.has(a)) {
-    return { linkType: DocumentLinkType.CREDIT_NOTE_ADJUSTMENT, swapDirection: true };
+    return {
+      linkType: DocumentLinkType.CREDIT_NOTE_ADJUSTMENT,
+      swapDirection: true,
+    };
   }
 
   if (a === 'nota_debito' && (b === 'factura' || b === 'ticket_fiscal')) {
-    return { linkType: DocumentLinkType.DEBIT_NOTE_ADJUSTMENT, swapDirection: false };
+    return {
+      linkType: DocumentLinkType.DEBIT_NOTE_ADJUSTMENT,
+      swapDirection: false,
+    };
   }
   if (b === 'nota_debito' && (a === 'factura' || a === 'ticket_fiscal')) {
-    return { linkType: DocumentLinkType.DEBIT_NOTE_ADJUSTMENT, swapDirection: true };
+    return {
+      linkType: DocumentLinkType.DEBIT_NOTE_ADJUSTMENT,
+      swapDirection: true,
+    };
   }
 
   if (
     (a === 'transferencia_pago' || a === 'certificado_retencion') &&
     (b === 'orden_pago' || b === 'recibo')
   ) {
-    return { linkType: DocumentLinkType.PAYMENT_EXECUTION, swapDirection: false };
+    return {
+      linkType: DocumentLinkType.PAYMENT_EXECUTION,
+      swapDirection: false,
+    };
   }
   if (
     (b === 'transferencia_pago' || b === 'certificado_retencion') &&
     (a === 'orden_pago' || a === 'recibo')
   ) {
-    return { linkType: DocumentLinkType.PAYMENT_EXECUTION, swapDirection: true };
+    return {
+      linkType: DocumentLinkType.PAYMENT_EXECUTION,
+      swapDirection: true,
+    };
   }
 
   if (PAYMENT_SOURCE_BUCKETS.has(a) && PAYABLE_TARGET_BUCKETS.has(b)) {
-    return { linkType: DocumentLinkType.PAYMENT_IMPUTATION, swapDirection: false };
+    return {
+      linkType: DocumentLinkType.PAYMENT_IMPUTATION,
+      swapDirection: false,
+    };
   }
   if (PAYMENT_SOURCE_BUCKETS.has(b) && PAYABLE_TARGET_BUCKETS.has(a)) {
-    return { linkType: DocumentLinkType.PAYMENT_IMPUTATION, swapDirection: true };
+    return {
+      linkType: DocumentLinkType.PAYMENT_IMPUTATION,
+      swapDirection: true,
+    };
   }
 
   if ((a === 'factura' || a === 'ticket_fiscal') && b === 'remito') {
-    return { linkType: DocumentLinkType.BILLING_FROM_DELIVERY, swapDirection: false };
+    return {
+      linkType: DocumentLinkType.BILLING_FROM_DELIVERY,
+      swapDirection: false,
+    };
   }
   if (a === 'remito' && (b === 'factura' || b === 'ticket_fiscal')) {
-    return { linkType: DocumentLinkType.BILLING_FROM_DELIVERY, swapDirection: true };
+    return {
+      linkType: DocumentLinkType.BILLING_FROM_DELIVERY,
+      swapDirection: true,
+    };
   }
 
   const orderDocs = new Set(['orden_compra', 'nota_pedido', 'presupuesto']);
-  if ((a === 'remito' || a === 'factura' || a === 'ticket_fiscal') && orderDocs.has(b)) {
-    return { linkType: DocumentLinkType.ORDER_FULFILLMENT, swapDirection: false };
+  if (
+    (a === 'remito' || a === 'factura' || a === 'ticket_fiscal') &&
+    orderDocs.has(b)
+  ) {
+    return {
+      linkType: DocumentLinkType.ORDER_FULFILLMENT,
+      swapDirection: false,
+    };
   }
-  if (orderDocs.has(a) && (b === 'remito' || b === 'factura' || b === 'ticket_fiscal')) {
-    return { linkType: DocumentLinkType.ORDER_FULFILLMENT, swapDirection: true };
+  if (
+    orderDocs.has(a) &&
+    (b === 'remito' || b === 'factura' || b === 'ticket_fiscal')
+  ) {
+    return {
+      linkType: DocumentLinkType.ORDER_FULFILLMENT,
+      swapDirection: true,
+    };
   }
 
   return { linkType: DocumentLinkType.GENERAL_RELATED, swapDirection: false };
@@ -170,8 +224,15 @@ export function resolveLinkDirectionAndType(
 export function evaluateCounterpartyCompatibility(
   a: MatchableDocumentCandidate,
   b: MatchableDocumentCandidate,
-): { compatible: boolean; sameClientId: boolean; sameTaxPair: boolean; reason?: string } {
-  const sameClientId = Boolean(a.clientId && b.clientId && Number(a.clientId) === Number(b.clientId));
+): {
+  compatible: boolean;
+  sameClientId: boolean;
+  sameTaxPair: boolean;
+  reason?: string;
+} {
+  const sameClientId = Boolean(
+    a.clientId && b.clientId && Number(a.clientId) === Number(b.clientId),
+  );
 
   const aIssuer = normalizeTaxIdDigits(a.issuerTaxId);
   const aRecipient = normalizeTaxIdDigits(a.recipientTaxId);
@@ -180,11 +241,11 @@ export function evaluateCounterpartyCompatibility(
 
   const sameDirectionTax = Boolean(
     (aIssuer && bIssuer && aIssuer === bIssuer) ||
-      (aRecipient && bRecipient && aRecipient === bRecipient),
+    (aRecipient && bRecipient && aRecipient === bRecipient),
   );
   const crossedTax = Boolean(
     (aIssuer && bRecipient && aIssuer === bRecipient) ||
-      (aRecipient && bIssuer && aRecipient === bIssuer),
+    (aRecipient && bIssuer && aRecipient === bIssuer),
   );
   const sameTaxPair = sameDirectionTax || crossedTax;
 
@@ -194,7 +255,9 @@ export function evaluateCounterpartyCompatibility(
       compatible: true,
       sameClientId,
       sameTaxPair,
-      reason: sameClientId ? 'Mismo cliente/proveedor vinculado' : 'Coincidencia de CUIT entre partes',
+      reason: sameClientId
+        ? 'Mismo cliente/proveedor vinculado'
+        : 'Coincidencia de CUIT entre partes',
     };
   }
 
@@ -204,7 +267,9 @@ export function evaluateCounterpartyCompatibility(
   const bNames = [b.issuerName, b.recipientName]
     .filter(Boolean)
     .map((n) => String(n).trim().toLowerCase());
-  const sameName = aNames.some((name) => name.length > 3 && bNames.includes(name));
+  const sameName = aNames.some(
+    (name) => name.length > 3 && bNames.includes(name),
+  );
 
   return {
     compatible: sameName,
@@ -224,7 +289,11 @@ export function extractVoucherReferencesFromDocument(
   const refs: ExtractedVoucherReference[] = [];
   const seen = new Set<string>();
 
-  const pushRef = (voucherNumber?: string | null, voucherType?: string | null, amount?: number | null) => {
+  const pushRef = (
+    voucherNumber?: string | null,
+    voucherType?: string | null,
+    amount?: number | null,
+  ) => {
     const raw = String(voucherNumber || '').trim();
     if (!raw) return;
     const normalizedCode = normalizeVoucherCode(raw);
@@ -237,7 +306,9 @@ export function extractVoucherReferencesFromDocument(
       normalizedCode,
       voucherType: voucherType || null,
       appliedAmount:
-        amount !== null && amount !== undefined && Number.isFinite(Number(amount))
+        amount !== null &&
+        amount !== undefined &&
+        Number.isFinite(Number(amount))
           ? Number(amount)
           : null,
     });
@@ -255,7 +326,11 @@ export function extractVoucherReferencesFromDocument(
     if (!Array.isArray(list)) continue;
     for (const row of list) {
       if (!row || typeof row !== 'object') continue;
-      const num = row.voucherNumber || row.numero_comprobante || row.numero || row.comprobante;
+      const num =
+        row.voucherNumber ||
+        row.numero_comprobante ||
+        row.numero ||
+        row.comprobante;
       const type = row.voucherType || row.tipo_comprobante || row.tipo;
       const amt = row.appliedAmount ?? row.importe_imputado ?? row.importe;
       pushRef(num, type, amt !== undefined ? Number(amt) : null);
@@ -302,15 +377,23 @@ export function scoreMatchCandidate(
 
   const sourceRefs = extractVoucherReferencesFromDocument(sourceDoc);
   const candidateRefs = extractVoucherReferencesFromDocument(candidate);
-  const candidateNumCode = normalizeVoucherCode(candidate.documentNumber, candidate.pointOfSale);
-  const sourceNumCode = normalizeVoucherCode(sourceDoc.documentNumber, sourceDoc.pointOfSale);
+  const candidateNumCode = normalizeVoucherCode(
+    candidate.documentNumber,
+    candidate.pointOfSale,
+  );
+  const sourceNumCode = normalizeVoucherCode(
+    sourceDoc.documentNumber,
+    sourceDoc.pointOfSale,
+  );
 
   for (const ref of sourceRefs) {
     const m = voucherCodesMatch(ref.normalizedCode, candidateNumCode);
     if (m === 'exact') {
       score += 65;
       isExactNumberMatch = true;
-      reasons.push(`Referencia exacta a comprobante ${candidate.documentNumber || ref.voucherNumber}`);
+      reasons.push(
+        `Referencia exacta a comprobante ${candidate.documentNumber || ref.voucherNumber}`,
+      );
       if (ref.appliedAmount && ref.appliedAmount > 0) {
         suggestedAppliedAmount = ref.appliedAmount;
       }
@@ -331,7 +414,9 @@ export function scoreMatchCandidate(
       if (m === 'exact') {
         score += 60;
         isExactNumberMatch = true;
-        reasons.push(`El comprobante cita el N° ${sourceDoc.documentNumber || ref.voucherNumber}`);
+        reasons.push(
+          `El comprobante cita el N° ${sourceDoc.documentNumber || ref.voucherNumber}`,
+        );
         if (ref.appliedAmount && ref.appliedAmount > 0) {
           suggestedAppliedAmount = ref.appliedAmount;
         }
@@ -342,7 +427,8 @@ export function scoreMatchCandidate(
 
   const srcAmount = Number(sourceDoc.totalAmount || 0);
   const targetRemaining =
-    candidateRemainingBalance !== null && candidateRemainingBalance !== undefined
+    candidateRemainingBalance !== null &&
+    candidateRemainingBalance !== undefined
       ? Number(candidateRemainingBalance)
       : Number(candidate.totalAmount || 0);
 

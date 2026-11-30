@@ -1,4 +1,8 @@
-import { ConflictException, ForbiddenException, NotFoundException } from '@nestjs/common';
+import {
+  ConflictException,
+  ForbiddenException,
+  NotFoundException,
+} from '@nestjs/common';
 import { ClientsService, formatTaxIdDisplay } from './clients.service';
 import { DocumentFiscalDirection } from '../documents/document.model';
 
@@ -41,7 +45,13 @@ describe('ClientsService', () => {
       notificationsService,
     );
 
-    return { service, clientModel, documentModel, auditService, notificationsService };
+    return {
+      service,
+      clientModel,
+      documentModel,
+      auditService,
+      notificationsService,
+    };
   };
 
   it('crea un cliente normalizando CUIL, registra auditoría/notificación y vincula documentos previos sin cliente', async () => {
@@ -52,6 +62,8 @@ describe('ClientsService', () => {
       taxId: '27-30405060-7',
       normalizedTaxId: '27304050607',
       isActive: true,
+      isCustomer: true,
+      isSupplier: false,
       toJSON() {
         return {
           id: this.id,
@@ -70,9 +82,30 @@ describe('ClientsService', () => {
     };
     const documentModel = {
       findAll: jest.fn().mockResolvedValue([
-        { id: 101, recipientTaxId: '27-30405060-7', issuerTaxId: null, rawText: '' },
-        { id: 102, recipientTaxId: null, issuerTaxId: null, rawText: 'Cliente CUIL 27304050607' },
-        { id: 103, recipientTaxId: '30-71234567-9', issuerTaxId: null, rawText: '' },
+        {
+          id: 101,
+          documentType: 'factura',
+          fiscalDirection: 'EMITTED',
+          recipientTaxId: '27-30405060-7',
+          issuerTaxId: null,
+          rawText: '',
+        },
+        {
+          id: 102,
+          documentType: 'factura',
+          fiscalDirection: 'EMITTED',
+          recipientTaxId: null,
+          issuerTaxId: null,
+          rawText: 'Cliente CUIL 27304050607',
+        },
+        {
+          id: 103,
+          documentType: 'factura',
+          fiscalDirection: 'EMITTED',
+          recipientTaxId: '30-71234567-9',
+          issuerTaxId: null,
+          rawText: '',
+        },
       ]),
       update: jest.fn().mockResolvedValue([2]),
     };
@@ -104,7 +137,9 @@ describe('ClientsService', () => {
 
   it('impide duplicar el mismo CUIT/CUIL dentro de la misma compañía', async () => {
     const clientModel = {
-      findOne: jest.fn().mockResolvedValue({ id: 5, name: 'Cliente Existente' }),
+      findOne: jest
+        .fn()
+        .mockResolvedValue({ id: 5, name: 'Cliente Existente' }),
     };
     const { service } = buildService({ clientModel });
 
@@ -166,7 +201,9 @@ describe('ClientsService', () => {
       findOne: jest.fn().mockResolvedValue(null),
       create: jest.fn().mockResolvedValue(createdClient),
     };
-    const { service, auditService, notificationsService } = buildService({ clientModel });
+    const { service, auditService, notificationsService } = buildService({
+      clientModel,
+    });
 
     const client = await service.resolveOrCreateClientForDocument(5, {
       recipientName: 'METALURGICA DEL SUR S.A.',
@@ -354,9 +391,17 @@ describe('ClientsService', () => {
 
     const allRes = await service.findClientDocuments(7, 2, {});
     expect(allRes.summary.total).toBe(2);
-    expect(allRes.summary.byRole).toEqual({ all: 2, issuer: 1, recipient: 1, linked: 0 });
+    expect(allRes.summary.byRole).toEqual({
+      all: 2,
+      issuer: 1,
+      recipient: 1,
+      linked: 0,
+    });
     expect(allRes.summary.byType).toEqual({ presupuesto: 1, factura: 1 });
-    expect(allRes.data.map((d: any) => d.clientRole)).toEqual(['recipient', 'issuer']);
+    expect(allRes.data.map((d: any) => d.clientRole)).toEqual([
+      'recipient',
+      'issuer',
+    ]);
 
     const issuerOnly = await service.findClientDocuments(7, 2, {
       role: 'issuer',
@@ -375,22 +420,26 @@ describe('ClientsService', () => {
     };
     const { service, documentModel } = buildService({ clientModel });
 
-    const skippedByDirection = await service.resolveOrCreateClientForDocument(2, {
-      recipientName: 'Mi Empresa S.A.',
-      recipientTaxId: '30-71234567-9',
-      fiscalDirection: DocumentFiscalDirection.RECEIVED,
-    });
+    const skippedByDirection = await service.resolveOrCreateClientForDocument(
+      2,
+      {
+        recipientName: 'Mi Empresa S.A.',
+        recipientTaxId: '30-71234567-9',
+        fiscalDirection: DocumentFiscalDirection.RECEIVED,
+      },
+    );
     expect(skippedByDirection).toBeNull();
 
-    const skippedByIdentityMatch = await service.resolveOrCreateClientForDocument(2, {
-      recipientName: 'Mi Empresa S.A.',
-      recipientTaxId: '30-71234567-9',
-      companyProfile: {
-        id: 2,
-        name: 'Mi Empresa S.A.',
-        taxId: '30-71234567-9',
-      },
-    });
+    const skippedByIdentityMatch =
+      await service.resolveOrCreateClientForDocument(2, {
+        recipientName: 'Mi Empresa S.A.',
+        recipientTaxId: '30-71234567-9',
+        companyProfile: {
+          id: 2,
+          name: 'Mi Empresa S.A.',
+          taxId: '30-71234567-9',
+        },
+      });
     expect(skippedByIdentityMatch).toBeNull();
     expect(clientModel.create).not.toHaveBeenCalled();
 
@@ -403,17 +452,20 @@ describe('ClientsService', () => {
       isActive: true,
     });
     documentModel.findAll.mockResolvedValueOnce([]);
-    const linkedFromReceivedPo = await service.resolveOrCreateClientForDocument(2, {
-      recipientName: 'Cliente Comprador OC S.A.',
-      recipientTaxId: '30-99887766-1',
-      fiscalDirection: DocumentFiscalDirection.RECEIVED,
-      allowPurchaseOrderClient: true,
-      companyProfile: {
-        id: 2,
-        name: 'Mi Empresa S.A.',
-        taxId: '30-71234567-9',
+    const linkedFromReceivedPo = await service.resolveOrCreateClientForDocument(
+      2,
+      {
+        recipientName: 'Cliente Comprador OC S.A.',
+        recipientTaxId: '30-99887766-1',
+        fiscalDirection: DocumentFiscalDirection.RECEIVED,
+        allowPurchaseOrderClient: true,
+        companyProfile: {
+          id: 2,
+          name: 'Mi Empresa S.A.',
+          taxId: '30-71234567-9',
+        },
       },
-    });
+    );
     expect(linkedFromReceivedPo?.id).toBe(88);
     expect(clientModel.create).toHaveBeenCalledTimes(1);
   });

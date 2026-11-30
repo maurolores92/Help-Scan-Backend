@@ -1,4 +1,7 @@
-import { DocumentPaymentStatus, DocumentStatus } from '../../documents/document.model';
+import {
+  DocumentPaymentStatus,
+  DocumentStatus,
+} from '../../documents/document.model';
 import {
   DocumentBalanceSummary,
   SourceImputationSummary,
@@ -86,10 +89,10 @@ export function computeClientAccountStatement(
       const bal = item.balanceSummary;
       const effectiveStatus = bal.isTrackable
         ? bal.derivedPaymentStatus
-        : ((item.doc.paymentStatus as DocumentPaymentStatus) || DocumentPaymentStatus.PENDING);
+        : (item.doc.paymentStatus as DocumentPaymentStatus) ||
+          DocumentPaymentStatus.PENDING;
 
-      const target =
-        item.clientRole === 'issuer' ? payable : receivable;
+      const target = item.clientRole === 'issuer' ? payable : receivable;
 
       target.invoicesCount += 1;
       target.invoicedNet += bal.effectiveTotal;
@@ -127,8 +130,12 @@ export function computeClientAccountStatement(
 
   return {
     totalInvoicedNet: round2(receivable.invoicedNet + payable.invoicedNet),
-    totalPaidOrCollected: round2(receivable.paidOrCredited + payable.paidOrCredited),
-    totalRemainingBalance: round2(receivable.remainingBalance + payable.remainingBalance),
+    totalPaidOrCollected: round2(
+      receivable.paidOrCredited + payable.paidOrCredited,
+    ),
+    totalRemainingBalance: round2(
+      receivable.remainingBalance + payable.remainingBalance,
+    ),
     totalPaymentsAmount: round2(totalPaymentsAmount),
     totalUnappliedPayments: round2(totalUnappliedPayments),
     invoicesCount: receivable.invoicesCount + payable.invoicesCount,

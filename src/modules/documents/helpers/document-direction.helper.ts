@@ -1,5 +1,8 @@
 import { DocumentFiscalDirection } from '../document.model';
-import { normalizeTaxIdDigits } from './document-fiscal-checks.helper';
+import {
+  isValidArgentineCuit,
+  normalizeTaxIdDigits,
+} from './document-fiscal-checks.helper';
 import {
   buildCompanyNameKeys,
   matchesCompanyName,
@@ -27,6 +30,18 @@ export interface DocumentPartyInput {
   deliveryAddress?: string | null;
   extractedData?: Record<string, any> | null;
   rawText?: string | null;
+}
+
+/**
+ * Dígitos de CUIT/CUIL/DNI de una parte del comprobante aptos para comparar.
+ * Un CUIT de 11 dígitos que no pasa el dígito verificador AFIP se considera una lectura
+ * errónea del OCR y se descarta (devuelve ''), para que la comparación siga por nombre.
+ */
+export function usablePartyTaxIdDigits(taxId?: string | null): string {
+  const digits = normalizeTaxIdDigits(taxId);
+  if (digits.length === 11 && !isValidArgentineCuit(digits)) return '';
+
+  return digits;
 }
 
 function normalizePhoneTail(phone?: string | null): string {
@@ -97,9 +112,10 @@ export function doesPartyMatchCompany(
   if (!company) return false;
 
   const companyDigits = normalizeTaxIdDigits(company.taxId);
-  const partyDigits = normalizeTaxIdDigits(party.taxId);
-  if (companyDigits.length >= 7 && partyDigits.length >= 7) {
-    return companyDigits === partyDigits;
+  if (companyDigits.length >= 7) {
+    if (normalizeTaxIdDigits(party.taxId) === companyDigits) return true;
+    // Un CUIT válido y distinto descarta a la empresa; uno ilegible (OCR) sigue por nombre.
+    if (usablePartyTaxIdDigits(party.taxId).length >= 7) return false;
   }
 
   const companyNameKeys = buildCompanyNameKeys(company);
@@ -137,25 +153,26 @@ export function classifyDocumentFiscalDirection(
   if (!company) return DocumentFiscalDirection.UNKNOWN;
 
   const companyDigits = normalizeTaxIdDigits(company.taxId);
-  const issuerDigits = normalizeTaxIdDigits(
+  const issuerRawTaxId =
     doc.issuerTaxId ||
-      pickAttr(doc.extractedData, ['cuit_emisor', 'issuer_tax_id']),
-  );
-  const recipientDigits = normalizeTaxIdDigits(
+    pickAttr(doc.extractedData, ['cuit_emisor', 'issuer_tax_id']);
+  const recipientRawTaxId =
     doc.recipientTaxId ||
-      pickAttr(doc.extractedData, [
-        'cuit_cliente',
-        'cuit_receptor',
-        'recipient_tax_id',
-      ]),
-  );
+    pickAttr(doc.extractedData, [
+      'cuit_cliente',
+      'cuit_receptor',
+      'recipient_tax_id',
+    ]);
+  // Dígitos "usables": descartan CUIT con dígito verificador inválido (lectura errónea del OCR)
+  const issuerDigits = usablePartyTaxIdDigits(issuerRawTaxId);
+  const recipientDigits = usablePartyTaxIdDigits(recipientRawTaxId);
 
   // 1. Nivel más confiable: comparación estricta por CUIT/CUIL/DNI
   if (companyDigits.length >= 7) {
     const issuerMatchTax =
-      issuerDigits.length >= 7 && issuerDigits === companyDigits;
+      normalizeTaxIdDigits(issuerRawTaxId) === companyDigits;
     const recipientMatchTax =
-      recipientDigits.length >= 7 && recipientDigits === companyDigits;
+      normalizeTaxIdDigits(recipientRawTaxId) === companyDigits;
 
     if (issuerMatchTax && !recipientMatchTax) {
       return DocumentFiscalDirection.EMITTED;
@@ -270,8 +287,9 @@ export function isPurchaseOrderDocument(documentType?: string | null): boolean {
 /**
  * Resuelve qué contraparte (si corresponde) debe asociarse o crearse en `clients`
  * según el tipo documental y la dirección fiscal (`EMITTED` vs `RECEIVED`):
- * - Documentos generales/ventas (`EMITTED` / `UNKNOWN`): destinatario (`recipient*`).
+ * - Documentos generales/ventas (`EMITTED`): destinatario (`recipient*`).
  * - Facturas/comprobantes de compra recibidos (`RECEIVED`, no OC): no crea cliente.
+ * - Sin determinar (`UNKNOWN`): no crea cliente hasta que se clasifique.
  * - Orden de Compra recibida de un cliente (`orden_compra` + `RECEIVED`): el emisor de la OC ES el cliente.
  * - Orden de Compra emitida a proveedor (`orden_compra` + `EMITTED`): destinatario es proveedor, no crea cliente.
  */
@@ -351,7 +369,9 @@ export function resolveClientPartyForDocument(params: {
     };
   }
 
-  if (params.fiscalDirection === DocumentFiscalDirection.RECEIVED) {
+  // Recibidos (compras) no generan cliente. Sin determinar tampoco: el receptor podría ser
+  // la propia empresa; el cliente se crea cuando el comprobante queda clasificado como emitido.
+  if (params.fiscalDirection !== DocumentFiscalDirection.EMITTED) {
     return {
       shouldLinkClient: false,
       targetSide: null,

@@ -18,9 +18,21 @@ export enum CompanyStatus {
 }
 
 export const CompanyStatusInfo = {
-  [CompanyStatus.ACTIVE]: { value: CompanyStatus.ACTIVE, label: 'Activa', color: 'success' },
-  [CompanyStatus.INACTIVE]: { value: CompanyStatus.INACTIVE, label: 'Inactiva', color: 'error' },
-  [CompanyStatus.SUSPENDED]: { value: CompanyStatus.SUSPENDED, label: 'Suspendida', color: 'warning' },
+  [CompanyStatus.ACTIVE]: {
+    value: CompanyStatus.ACTIVE,
+    label: 'Activa',
+    color: 'success',
+  },
+  [CompanyStatus.INACTIVE]: {
+    value: CompanyStatus.INACTIVE,
+    label: 'Inactiva',
+    color: 'error',
+  },
+  [CompanyStatus.SUSPENDED]: {
+    value: CompanyStatus.SUSPENDED,
+    label: 'Suspendida',
+    color: 'warning',
+  },
 };
 
 export const DEFAULT_ENABLED_MODULES = [
@@ -256,6 +268,9 @@ export class Company extends Model {
 
   @Column(DataType.VIRTUAL)
   get statusInfo() {
-    return CompanyStatusInfo[this.getDataValue('status') as CompanyStatus] || CompanyStatusInfo[CompanyStatus.INACTIVE];
+    return (
+      CompanyStatusInfo[this.getDataValue('status') as CompanyStatus] ||
+      CompanyStatusInfo[CompanyStatus.INACTIVE]
+    );
   }
 }

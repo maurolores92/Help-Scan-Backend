@@ -9,7 +9,9 @@ import {
 
 export class CreateClientDto {
   @IsString()
-  @IsNotEmpty({ message: 'La razón social o nombre del cliente es obligatorio' })
+  @IsNotEmpty({
+    message: 'La razón social o nombre del cliente es obligatorio',
+  })
   @MaxLength(200)
   name: string;
 
@@ -110,4 +112,14 @@ export class CreateClientDto {
   @IsOptional()
   @IsBoolean()
   isActive?: boolean;
+
+  /** La contraparte es cliente (recibe comprobantes emitidos por la empresa). */
+  @IsOptional()
+  @IsBoolean()
+  isCustomer?: boolean;
+
+  /** La contraparte es proveedor (emite comprobantes que recibe la empresa). */
+  @IsOptional()
+  @IsBoolean()
+  isSupplier?: boolean;
 }

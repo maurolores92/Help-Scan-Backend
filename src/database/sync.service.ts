@@ -11,7 +11,7 @@ export class SyncService implements OnModuleInit {
   constructor(
     @InjectConnection() private readonly sequelize: Sequelize,
     private readonly seedService: SeedService,
-  ) { }
+  ) {}
 
   async onModuleInit() {
     const isForceSync = process.env.DB_FORCE_SYNC === 'true';
@@ -59,7 +59,7 @@ export class SyncService implements OnModuleInit {
         if (model) {
           try {
             await model.drop({ cascade: true });
-          } catch { }
+          } catch {}
         }
       }
     }
@@ -90,7 +90,9 @@ export class SyncService implements OnModuleInit {
     await this.sanitizeMultitenantDataIsolation();
     await this.provisionTenantStorageDirectories();
 
-    this.logger.log('🚀 Base de datos HC-SCAN sincronizada y lista para operar.');
+    this.logger.log(
+      '🚀 Base de datos HC-SCAN sincronizada y lista para operar.',
+    );
   }
 
   private async ensurePlanSchemaColumns() {
@@ -136,7 +138,7 @@ export class SyncService implements OnModuleInit {
     for (const sql of statements) {
       try {
         await this.sequelize.query(sql);
-      } catch { }
+      } catch {}
     }
   }
 
@@ -191,6 +193,7 @@ export class SyncService implements OnModuleInit {
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "payment_status" VARCHAR(25) NOT NULL DEFAULT 'PENDING';`,
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "paid_at" DATE DEFAULT NULL;`,
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "payment_reference" VARCHAR(150) DEFAULT NULL;`,
+      `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "supplier_id" INTEGER DEFAULT NULL;`,
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "erp_exported_at" TIMESTAMP WITH TIME ZONE DEFAULT NULL;`,
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "erp_exported_system" VARCHAR(30) DEFAULT NULL;`,
       `ALTER TABLE "documents" ADD COLUMN IF NOT EXISTS "erp_exported_by_user_id" INTEGER DEFAULT NULL;`,
@@ -205,7 +208,7 @@ export class SyncService implements OnModuleInit {
     for (const sql of statements) {
       try {
         await this.sequelize.query(sql);
-      } catch { }
+      } catch {}
     }
   }
 
@@ -218,6 +221,8 @@ export class SyncService implements OnModuleInit {
       `ALTER TABLE "clients" ADD COLUMN IF NOT EXISTS "iibb_number" VARCHAR(40) DEFAULT NULL;`,
       `ALTER TABLE "clients" ADD COLUMN IF NOT EXISTS "iibb_condition" VARCHAR(60) DEFAULT NULL;`,
       `ALTER TABLE "clients" ADD COLUMN IF NOT EXISTS "erp_code" VARCHAR(50) DEFAULT NULL;`,
+      `ALTER TABLE "clients" ADD COLUMN IF NOT EXISTS "is_customer" BOOLEAN NOT NULL DEFAULT TRUE;`,
+      `ALTER TABLE "clients" ADD COLUMN IF NOT EXISTS "is_supplier" BOOLEAN NOT NULL DEFAULT FALSE;`,
       `ALTER TABLE "clients" ADD COLUMN IF NOT EXISTS "contact_name" VARCHAR(150) DEFAULT NULL;`,
       `ALTER TABLE "clients" ADD COLUMN IF NOT EXISTS "secondary_phone" VARCHAR(50) DEFAULT NULL;`,
       `ALTER TABLE "clients" ADD COLUMN IF NOT EXISTS "city" VARCHAR(100) DEFAULT NULL;`,
@@ -231,7 +236,7 @@ export class SyncService implements OnModuleInit {
     for (const sql of statements) {
       try {
         await this.sequelize.query(sql);
-      } catch { }
+      } catch {}
     }
   }
 
@@ -266,7 +271,7 @@ export class SyncService implements OnModuleInit {
     for (const sql of statements) {
       try {
         await this.sequelize.query(sql);
-      } catch { }
+      } catch {}
     }
   }
 
@@ -279,7 +284,7 @@ export class SyncService implements OnModuleInit {
     for (const sql of statements) {
       try {
         await this.sequelize.query(sql);
-      } catch { }
+      } catch {}
     }
   }
 
@@ -370,7 +375,7 @@ export class SyncService implements OnModuleInit {
     for (const sql of statements) {
       try {
         await this.sequelize.query(sql);
-      } catch { }
+      } catch {}
     }
   }
 
@@ -379,64 +384,264 @@ export class SyncService implements OnModuleInit {
       { table: 'plans', name: 'idx_plans_slug', column: 'slug' },
       { table: 'companies', name: 'idx_companies_slug', column: 'slug' },
       { table: 'companies', name: 'idx_companies_plan_id', column: 'plan_id' },
-      { table: 'company_monthly_usages', name: 'idx_company_monthly_usages_company_id', column: 'company_id' },
+      {
+        table: 'company_monthly_usages',
+        name: 'idx_company_monthly_usages_company_id',
+        column: 'company_id',
+      },
       { table: 'users', name: 'idx_users_company_id', column: 'company_id' },
       { table: 'users', name: 'idx_users_email', column: 'email' },
       { table: 'roles', name: 'idx_roles_company_id', column: 'company_id' },
       { table: 'audits', name: 'idx_audits_company_id', column: 'company_id' },
       { table: 'audits', name: 'idx_audits_user_id', column: 'user_id' },
-      { table: 'notifications', name: 'idx_notifications_company_id', column: 'company_id' },
-      { table: 'notifications', name: 'idx_notifications_user_id', column: 'user_id' },
-      { table: 'documents', name: 'idx_documents_company_id', column: 'company_id' },
+      {
+        table: 'notifications',
+        name: 'idx_notifications_company_id',
+        column: 'company_id',
+      },
+      {
+        table: 'notifications',
+        name: 'idx_notifications_user_id',
+        column: 'user_id',
+      },
+      {
+        table: 'documents',
+        name: 'idx_documents_company_id',
+        column: 'company_id',
+      },
       { table: 'documents', name: 'idx_documents_user_id', column: 'user_id' },
       { table: 'documents', name: 'idx_documents_status', column: 'status' },
-      { table: 'documents', name: 'idx_documents_fiscal_direction', column: 'fiscal_direction' },
-      { table: 'documents', name: 'idx_documents_file_hash', column: 'file_hash' },
-      { table: 'documents', name: 'idx_documents_purchase_order_number', column: 'purchase_order_number' },
-      { table: 'documents', name: 'idx_documents_department', column: 'department' },
-      { table: 'documents', name: 'idx_documents_recipient_tax_id', column: 'recipient_tax_id' },
-      { table: 'documents', name: 'idx_documents_due_date', column: 'due_date' },
-      { table: 'documents', name: 'idx_documents_payment_status', column: 'payment_status' },
-      { table: 'documents', name: 'idx_documents_issuer_tax_id', column: 'issuer_tax_id' },
-      { table: 'documents', name: 'idx_documents_client_id', column: 'client_id' },
-      { table: 'clients', name: 'idx_clients_company_id', column: 'company_id' },
+      {
+        table: 'documents',
+        name: 'idx_documents_fiscal_direction',
+        column: 'fiscal_direction',
+      },
+      {
+        table: 'documents',
+        name: 'idx_documents_file_hash',
+        column: 'file_hash',
+      },
+      {
+        table: 'documents',
+        name: 'idx_documents_purchase_order_number',
+        column: 'purchase_order_number',
+      },
+      {
+        table: 'documents',
+        name: 'idx_documents_department',
+        column: 'department',
+      },
+      {
+        table: 'documents',
+        name: 'idx_documents_recipient_tax_id',
+        column: 'recipient_tax_id',
+      },
+      {
+        table: 'documents',
+        name: 'idx_documents_due_date',
+        column: 'due_date',
+      },
+      {
+        table: 'documents',
+        name: 'idx_documents_payment_status',
+        column: 'payment_status',
+      },
+      {
+        table: 'documents',
+        name: 'idx_documents_issuer_tax_id',
+        column: 'issuer_tax_id',
+      },
+      {
+        table: 'documents',
+        name: 'idx_documents_client_id',
+        column: 'client_id',
+      },
+      {
+        table: 'clients',
+        name: 'idx_clients_company_id',
+        column: 'company_id',
+      },
       { table: 'clients', name: 'idx_clients_erp_code', column: 'erp_code' },
-      { table: 'ftp_devices', name: 'idx_ftp_devices_company_id', column: 'company_id' },
-      { table: 'ftp_devices', name: 'idx_ftp_devices_status', column: 'status' },
-      { table: 'company_email_channels', name: 'idx_email_channels_company_id', column: 'company_id' },
-      { table: 'company_email_channels', name: 'idx_email_channels_user_id', column: 'user_id' },
-      { table: 'email_messages', name: 'idx_email_messages_company_id', column: 'company_id' },
-      { table: 'email_messages', name: 'idx_email_messages_user_id', column: 'user_id' },
-      { table: 'email_messages', name: 'idx_email_messages_status', column: 'status' },
-      { table: 'email_messages', name: 'idx_email_messages_message_id', column: 'message_id' },
-      { table: 'company_whatsapp_channels', name: 'idx_whatsapp_channels_company_id', column: 'company_id' },
-      { table: 'company_whatsapp_channels', name: 'idx_whatsapp_channels_user_id', column: 'user_id' },
-      { table: 'whatsapp_messages', name: 'idx_whatsapp_messages_company_id', column: 'company_id' },
-      { table: 'whatsapp_messages', name: 'idx_whatsapp_messages_user_id', column: 'user_id' },
-      { table: 'whatsapp_messages', name: 'idx_whatsapp_messages_status', column: 'status' },
-      { table: 'whatsapp_messages', name: 'idx_whatsapp_messages_external_id', column: 'external_message_id' },
-      { table: 'company_telegram_channels', name: 'idx_telegram_channels_company_id', column: 'company_id' },
-      { table: 'company_telegram_channels', name: 'idx_telegram_channels_user_id', column: 'user_id' },
-      { table: 'telegram_messages', name: 'idx_telegram_messages_company_id', column: 'company_id' },
-      { table: 'telegram_messages', name: 'idx_telegram_messages_user_id', column: 'user_id' },
-      { table: 'telegram_messages', name: 'idx_telegram_messages_status', column: 'status' },
-      { table: 'telegram_messages', name: 'idx_telegram_messages_external_id', column: 'external_message_id' },
-      { table: 'demo_requests', name: 'idx_demo_requests_status', column: 'status' },
-      { table: 'demo_requests', name: 'idx_demo_requests_created_at', column: 'created_at' },
-      { table: 'security_ip_intelligence', name: 'idx_security_ip_blocked', column: 'is_blocked' },
-      { table: 'security_ip_intelligence', name: 'idx_security_ip_last_seen', column: 'last_seen_at' },
-      { table: 'security_login_events', name: 'idx_security_login_ip', column: 'ip_address' },
-      { table: 'security_login_events', name: 'idx_security_login_event_type', column: 'event_type' },
-      { table: 'security_login_events', name: 'idx_security_login_created_at', column: 'created_at' },
-      { table: 'security_error_logs', name: 'idx_security_err_status', column: 'status_code' },
-      { table: 'security_error_logs', name: 'idx_security_err_source', column: 'source' },
-      { table: 'security_error_logs', name: 'idx_security_err_ip', column: 'ip_address' },
-      { table: 'security_error_logs', name: 'idx_security_err_created_at', column: 'created_at' },
-      { table: 'security_access_logs', name: 'idx_security_access_created_at', column: 'created_at' },
-      { table: 'security_access_logs', name: 'idx_security_access_ip', column: 'ip_address' },
-      { table: 'security_access_logs', name: 'idx_security_access_status_code', column: 'status_code' },
-      { table: 'security_access_logs', name: 'idx_security_access_country_code', column: 'country_code' },
-      { table: 'security_access_logs', name: 'idx_security_access_event_type', column: 'event_type' },
+      {
+        table: 'ftp_devices',
+        name: 'idx_ftp_devices_company_id',
+        column: 'company_id',
+      },
+      {
+        table: 'ftp_devices',
+        name: 'idx_ftp_devices_status',
+        column: 'status',
+      },
+      {
+        table: 'company_email_channels',
+        name: 'idx_email_channels_company_id',
+        column: 'company_id',
+      },
+      {
+        table: 'company_email_channels',
+        name: 'idx_email_channels_user_id',
+        column: 'user_id',
+      },
+      {
+        table: 'email_messages',
+        name: 'idx_email_messages_company_id',
+        column: 'company_id',
+      },
+      {
+        table: 'email_messages',
+        name: 'idx_email_messages_user_id',
+        column: 'user_id',
+      },
+      {
+        table: 'email_messages',
+        name: 'idx_email_messages_status',
+        column: 'status',
+      },
+      {
+        table: 'email_messages',
+        name: 'idx_email_messages_message_id',
+        column: 'message_id',
+      },
+      {
+        table: 'company_whatsapp_channels',
+        name: 'idx_whatsapp_channels_company_id',
+        column: 'company_id',
+      },
+      {
+        table: 'company_whatsapp_channels',
+        name: 'idx_whatsapp_channels_user_id',
+        column: 'user_id',
+      },
+      {
+        table: 'whatsapp_messages',
+        name: 'idx_whatsapp_messages_company_id',
+        column: 'company_id',
+      },
+      {
+        table: 'whatsapp_messages',
+        name: 'idx_whatsapp_messages_user_id',
+        column: 'user_id',
+      },
+      {
+        table: 'whatsapp_messages',
+        name: 'idx_whatsapp_messages_status',
+        column: 'status',
+      },
+      {
+        table: 'whatsapp_messages',
+        name: 'idx_whatsapp_messages_external_id',
+        column: 'external_message_id',
+      },
+      {
+        table: 'company_telegram_channels',
+        name: 'idx_telegram_channels_company_id',
+        column: 'company_id',
+      },
+      {
+        table: 'company_telegram_channels',
+        name: 'idx_telegram_channels_user_id',
+        column: 'user_id',
+      },
+      {
+        table: 'telegram_messages',
+        name: 'idx_telegram_messages_company_id',
+        column: 'company_id',
+      },
+      {
+        table: 'telegram_messages',
+        name: 'idx_telegram_messages_user_id',
+        column: 'user_id',
+      },
+      {
+        table: 'telegram_messages',
+        name: 'idx_telegram_messages_status',
+        column: 'status',
+      },
+      {
+        table: 'telegram_messages',
+        name: 'idx_telegram_messages_external_id',
+        column: 'external_message_id',
+      },
+      {
+        table: 'demo_requests',
+        name: 'idx_demo_requests_status',
+        column: 'status',
+      },
+      {
+        table: 'demo_requests',
+        name: 'idx_demo_requests_created_at',
+        column: 'created_at',
+      },
+      {
+        table: 'security_ip_intelligence',
+        name: 'idx_security_ip_blocked',
+        column: 'is_blocked',
+      },
+      {
+        table: 'security_ip_intelligence',
+        name: 'idx_security_ip_last_seen',
+        column: 'last_seen_at',
+      },
+      {
+        table: 'security_login_events',
+        name: 'idx_security_login_ip',
+        column: 'ip_address',
+      },
+      {
+        table: 'security_login_events',
+        name: 'idx_security_login_event_type',
+        column: 'event_type',
+      },
+      {
+        table: 'security_login_events',
+        name: 'idx_security_login_created_at',
+        column: 'created_at',
+      },
+      {
+        table: 'security_error_logs',
+        name: 'idx_security_err_status',
+        column: 'status_code',
+      },
+      {
+        table: 'security_error_logs',
+        name: 'idx_security_err_source',
+        column: 'source',
+      },
+      {
+        table: 'security_error_logs',
+        name: 'idx_security_err_ip',
+        column: 'ip_address',
+      },
+      {
+        table: 'security_error_logs',
+        name: 'idx_security_err_created_at',
+        column: 'created_at',
+      },
+      {
+        table: 'security_access_logs',
+        name: 'idx_security_access_created_at',
+        column: 'created_at',
+      },
+      {
+        table: 'security_access_logs',
+        name: 'idx_security_access_ip',
+        column: 'ip_address',
+      },
+      {
+        table: 'security_access_logs',
+        name: 'idx_security_access_status_code',
+        column: 'status_code',
+      },
+      {
+        table: 'security_access_logs',
+        name: 'idx_security_access_country_code',
+        column: 'country_code',
+      },
+      {
+        table: 'security_access_logs',
+        name: 'idx_security_access_event_type',
+        column: 'event_type',
+      },
     ];
 
     for (const idx of singleColumnIndexes) {
@@ -444,7 +649,7 @@ export class SyncService implements OnModuleInit {
         await this.sequelize.query(
           `CREATE INDEX IF NOT EXISTS "${idx.name}" ON "${idx.table}" ("${idx.column}");`,
         );
-      } catch { }
+      } catch {}
     }
 
     const advancedDocumentIndexes = [
@@ -467,7 +672,7 @@ export class SyncService implements OnModuleInit {
     for (const sql of advancedDocumentIndexes) {
       try {
         await this.sequelize.query(sql);
-      } catch { }
+      } catch {}
     }
   }
 
@@ -485,7 +690,7 @@ export class SyncService implements OnModuleInit {
     for (const sql of cleanupQueries) {
       try {
         await this.sequelize.query(sql);
-      } catch { }
+      } catch {}
     }
   }
 
@@ -493,15 +698,24 @@ export class SyncService implements OnModuleInit {
     try {
       const companyModel = this.sequelize.models['Company'];
       if (!companyModel) return;
-      const companies = await companyModel.findAll({ attributes: ['id', 'name', 'slug'], raw: true });
-      for (const comp of companies as unknown as Array<{ id: number; name?: string; slug?: string }>) {
+      const companies = await companyModel.findAll({
+        attributes: ['id', 'name', 'slug'],
+        raw: true,
+      });
+      for (const comp of companies as unknown as Array<{
+        id: number;
+        name?: string;
+        slug?: string;
+      }>) {
         ensureTenantDirectories(comp.id, comp.slug || comp.name);
       }
       this.logger.log(
         `📁 Directorios storage/tenancy/company_<id>_<slug>/{inbox,vault,quarantine} listos para ${companies.length} compañía(s).`,
       );
     } catch (error: any) {
-      this.logger.warn(`No se pudieron aprovisionar directorios de storage: ${error?.message}`);
+      this.logger.warn(
+        `No se pudieron aprovisionar directorios de storage: ${error?.message}`,
+      );
     }
   }
 }

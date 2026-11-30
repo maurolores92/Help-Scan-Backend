@@ -44,18 +44,24 @@ export const isValidPdfBufferHeader = (buffer: Buffer): boolean => {
 /**
  * Valida que el archivo recibido desde la web sea un PDF íntegro.
  */
-export const assertValidPdfUpload = (file: Express.Multer.File | undefined): void => {
+export const assertValidPdfUpload = (
+  file: Express.Multer.File | undefined,
+): void => {
   if (!file) {
     throw new BadRequestException('El archivo PDF es requerido');
   }
 
   const ext = extname(file.originalname).toLowerCase();
   if (ext !== '.pdf' || file.mimetype !== 'application/pdf') {
-    throw new BadRequestException('Solo se permite la carga de archivos en formato PDF');
+    throw new BadRequestException(
+      'Solo se permite la carga de archivos en formato PDF',
+    );
   }
 
   if (file.buffer && !isValidPdfBufferHeader(file.buffer)) {
-    throw new BadRequestException('El archivo subido no posee una cabecera PDF válida');
+    throw new BadRequestException(
+      'El archivo subido no posee una cabecera PDF válida',
+    );
   }
 };
 
@@ -135,7 +141,10 @@ export const moveInboxFileToQuarantine = (
 ): string => {
   const quarantineDir = getTenantQuarantinePath(companyId);
   const safeName = basename(sourcePath).replace(/[^a-zA-Z0-9._-]/g, '_');
-  const destPath = join(quarantineDir, `${reasonPrefix}_${Date.now()}_${safeName}`);
+  const destPath = join(
+    quarantineDir,
+    `${reasonPrefix}_${Date.now()}_${safeName}`,
+  );
   if (existsSync(sourcePath)) {
     safeMoveFile(sourcePath, destPath);
   }

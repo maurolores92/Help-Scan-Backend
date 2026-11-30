@@ -46,57 +46,128 @@ export interface UniversalDocumentExtractionResult {
   extractedData: {
     attributes: Record<string, string | number | boolean | null>;
     items: Array<DocumentArticleItem>;
-    involvedParties: Array<{ name: string; role?: string; identifier?: string }>;
+    involvedParties: Array<{
+      name: string;
+      role?: string;
+      identifier?: string;
+    }>;
     dates: Record<string, string>;
     amounts: Record<string, number>;
   };
   rawText: string;
   pageCount: number;
   aiConfidence: number;
-  extractionEngine: 'gemini_vision' | 'gemini_text' | 'local_parser' | 'python_ocr' | string;
+  extractionEngine:
+    'gemini_vision' | 'gemini_text' | 'local_parser' | 'python_ocr' | string;
   tokensUsed: number;
 }
 
 const KNOWN_TYPE_PATTERNS: Array<{ type: string; regex: RegExp }> = [
   {
     type: 'nota_credito',
-    regex: /\b(nota\s+de\s+cr[eé]dito|credit\s+note|n\.?\s*c\.?\s*[abcme]\b|c[oó]d(?:igo)?\.?\s*(?:0?03|0?08|0?13|0?53|203|208|213)\b)/i,
+    regex:
+      /\b(nota\s+de\s+cr[eé]dito|credit\s+note|n\.?\s*c\.?\s*[abcme]\b|c[oó]d(?:igo)?\.?\s*(?:0?03|0?08|0?13|0?53|203|208|213)\b)/i,
   },
   {
     type: 'nota_debito',
-    regex: /\b(nota\s+de\s+d[eé]bito|debit\s+note|n\.?\s*d\.?\s*[abcme]\b|c[oó]d(?:igo)?\.?\s*(?:0?02|0?07|0?12|0?52|202|207|212)\b)/i,
+    regex:
+      /\b(nota\s+de\s+d[eé]bito|debit\s+note|n\.?\s*d\.?\s*[abcme]\b|c[oó]d(?:igo)?\.?\s*(?:0?02|0?07|0?12|0?52|202|207|212)\b)/i,
   },
   {
     type: 'ticket_fiscal',
-    regex: /\b(tique\s+factura|ticket\s+factura|controlador\s+fiscal|tique\s+consumidor\s+final|c[oó]d(?:igo)?\.?\s*(?:0?81|0?82|0?83|111)\b)/i,
+    regex:
+      /\b(tique\s+factura|ticket\s+factura|controlador\s+fiscal|tique\s+consumidor\s+final|c[oó]d(?:igo)?\.?\s*(?:0?81|0?82|0?83|111)\b)/i,
   },
   {
     type: 'factura',
-    regex: /\b(factura|invoice|comprobante\s+electr[oó]nico|c[oó]d(?:igo)?\.?\s*(?:0?01|0?06|0?11|0?51|201|206|211)\b|cae\b)/i,
+    regex:
+      /\b(factura|invoice|comprobante\s+electr[oó]nico|c[oó]d(?:igo)?\.?\s*(?:0?01|0?06|0?11|0?51|201|206|211)\b|cae\b)/i,
   },
   {
     type: 'certificado_retencion',
-    regex: /\b(certificado\s+de\s+retenci[oó]n|constancia\s+de\s+retenci[oó]n|agente\s+de\s+retenci[oó]n|sicore|sire\b)/i,
+    regex:
+      /\b(certificado\s+de\s+retenci[oó]n|constancia\s+de\s+retenci[oó]n|agente\s+de\s+retenci[oó]n|sicore|sire\b)/i,
   },
   { type: 'orden_pago', regex: /\b(orden\s+de\s+pago)\b/i },
   { type: 'presupuesto', regex: /\b(presupuesto|cotizaci[oó]n|quotation)/i },
-  { type: 'nota_pedido', regex: /\b(nota\s+de\s+pedido|solicitud\s+de\s+compra)/i },
-  { type: 'orden_compra', regex: /\b(orden\s+de\s+compra|purchase\s+order|\bo[\.\s]?c[\.\s]?\b)/i },
-  { type: 'remito', regex: /\b(remito|gu[ií]a\s+de\s+despacho|entrega\s+de\s+mercader[ií]a)/i },
+  {
+    type: 'nota_pedido',
+    regex: /\b(nota\s+de\s+pedido|solicitud\s+de\s+compra)/i,
+  },
+  {
+    type: 'orden_compra',
+    regex: /\b(orden\s+de\s+compra|purchase\s+order|\bo[\.\s]?c[\.\s]?\b)/i,
+  },
+  {
+    type: 'remito',
+    regex: /\b(remito|gu[ií]a\s+de\s+despacho|entrega\s+de\s+mercader[ií]a)/i,
+  },
   { type: 'recibo', regex: /\b(recibo|comprobante\s+de\s+pago)/i },
   {
     type: 'transferencia_pago',
-    regex: /\b(comprobante\s+de\s+transferencia|transferencia\s+(?:bancaria|realizada|exitosa|enviada|recibida)|id\s*coelsa|comprobante\s+de\s+dep[oó]sito|debin\b)/i,
+    regex:
+      /\b(comprobante\s+de\s+transferencia|transferencia\s+(?:bancaria|realizada|exitosa|enviada|recibida)|id\s*coelsa|comprobante\s+de\s+dep[oó]sito|debin\b)/i,
   },
-  { type: 'orden_servicio', regex: /\b(servicio\s+t[eé]cnico|orden\s+de\s+servicio|parte\s+t[eé]cnico|informe\s+t[eé]cnico)/i },
+  {
+    type: 'orden_servicio',
+    regex:
+      /\b(servicio\s+t[eé]cnico|orden\s+de\s+servicio|parte\s+t[eé]cnico|informe\s+t[eé]cnico)/i,
+  },
   { type: 'contrato', regex: /\b(contrato|acuerdo|convenio|cl[aá]usula)/i },
-  { type: 'legajo', regex: /\b(legajo|curr[ií]culum|recibo\s+de\s+haberes|alta\s+temprana)/i },
+  {
+    type: 'legajo',
+    regex: /\b(legajo|curr[ií]culum|recibo\s+de\s+haberes|alta\s+temprana)/i,
+  },
 ];
 
-const ARCA_DEBIT_NOTE_CODES = new Set(['002', '007', '012', '052', '202', '207', '212', '2', '7', '12', '52']);
-const ARCA_CREDIT_NOTE_CODES = new Set(['003', '008', '013', '053', '203', '208', '213', '3', '8', '13', '53']);
-const ARCA_TICKET_CODES = new Set(['081', '082', '083', '111', '81', '82', '83']);
-const ARCA_INVOICE_CODES = new Set(['001', '006', '011', '051', '201', '206', '211', '1', '6', '11', '51']);
+const ARCA_DEBIT_NOTE_CODES = new Set([
+  '002',
+  '007',
+  '012',
+  '052',
+  '202',
+  '207',
+  '212',
+  '2',
+  '7',
+  '12',
+  '52',
+]);
+const ARCA_CREDIT_NOTE_CODES = new Set([
+  '003',
+  '008',
+  '013',
+  '053',
+  '203',
+  '208',
+  '213',
+  '3',
+  '8',
+  '13',
+  '53',
+]);
+const ARCA_TICKET_CODES = new Set([
+  '081',
+  '082',
+  '083',
+  '111',
+  '81',
+  '82',
+  '83',
+]);
+const ARCA_INVOICE_CODES = new Set([
+  '001',
+  '006',
+  '011',
+  '051',
+  '201',
+  '206',
+  '211',
+  '1',
+  '6',
+  '11',
+  '51',
+]);
 
 /**
  * Refina el documentType cuando Gemini u otro extractor devuelve "factura", "transferencia_pago" u "otro",
@@ -115,8 +186,9 @@ export function refineArcaDocumentType(
     .replace(/[\s-]+/g, '_');
 
   const attrs = attributes || {};
-  const arcaCode = String(attrs.codigo_arca || attrs.codigo_afip || attrs.codigo_comprobante || '')
-    .replace(/\D+/g, '');
+  const arcaCode = String(
+    attrs.codigo_arca || attrs.codigo_afip || attrs.codigo_comprobante || '',
+  ).replace(/\D+/g, '');
   if (arcaCode) {
     if (ARCA_CREDIT_NOTE_CODES.has(arcaCode)) return 'nota_credito';
     if (ARCA_DEBIT_NOTE_CODES.has(arcaCode)) return 'nota_debito';
@@ -124,11 +196,21 @@ export function refineArcaDocumentType(
     if (ARCA_INVOICE_CODES.has(arcaCode)) return 'factura';
   }
 
-  const subtipo = String(attrs.subtipo_fiscal || attrs.clase_comprobante || '').toLowerCase();
-  if (subtipo.includes('nota de cr') || subtipo.includes('crédito') || subtipo.includes('credito')) {
+  const subtipo = String(
+    attrs.subtipo_fiscal || attrs.clase_comprobante || '',
+  ).toLowerCase();
+  if (
+    subtipo.includes('nota de cr') ||
+    subtipo.includes('crédito') ||
+    subtipo.includes('credito')
+  ) {
     return 'nota_credito';
   }
-  if (subtipo.includes('nota de d') || subtipo.includes('débito') || subtipo.includes('debito')) {
+  if (
+    subtipo.includes('nota de d') ||
+    subtipo.includes('débito') ||
+    subtipo.includes('debito')
+  ) {
     return 'nota_debito';
   }
 
@@ -140,13 +222,25 @@ export function refineArcaDocumentType(
     norm.startsWith('factura')
   ) {
     const headerSample = `${String(summary || '')}\n${String(rawText || '').slice(0, 1400)}`;
-    if (/\b(nota\s+de\s+cr[eé]dito|c[oó]d(?:igo)?\.?\s*(?:0?03|0?08|0?13|0?53|203|208|213))\b/i.test(headerSample)) {
+    if (
+      /\b(nota\s+de\s+cr[eé]dito|c[oó]d(?:igo)?\.?\s*(?:0?03|0?08|0?13|0?53|203|208|213))\b/i.test(
+        headerSample,
+      )
+    ) {
       return 'nota_credito';
     }
-    if (/\b(nota\s+de\s+d[eé]bito|c[oó]d(?:igo)?\.?\s*(?:0?02|0?07|0?12|0?52|202|207|212))\b/i.test(headerSample)) {
+    if (
+      /\b(nota\s+de\s+d[eé]bito|c[oó]d(?:igo)?\.?\s*(?:0?02|0?07|0?12|0?52|202|207|212))\b/i.test(
+        headerSample,
+      )
+    ) {
       return 'nota_debito';
     }
-    if (/\b(tique\s+factura|ticket\s+factura|controlador\s+fiscal|c[oó]d(?:igo)?\.?\s*(?:0?81|0?82|0?83|111))\b/i.test(headerSample)) {
+    if (
+      /\b(tique\s+factura|ticket\s+factura|controlador\s+fiscal|c[oó]d(?:igo)?\.?\s*(?:0?81|0?82|0?83|111))\b/i.test(
+        headerSample,
+      )
+    ) {
       return 'ticket_fiscal';
     }
     if (
@@ -194,11 +288,15 @@ const parseSpanishOrIsoDate = (text: string): string | null => {
   }
 
   // 2. ISO YYYY-MM-DD
-  const isoMatch = text.match(/\b(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/);
+  const isoMatch = text.match(
+    /\b(20\d{2})-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])\b/,
+  );
   if (isoMatch) return isoMatch[0];
 
   // 3. DD/MM/YYYY o DD-MM-YYYY (incluso pegado a palabras como FACTURA06/10/2026)
-  const latamMatch = text.match(/(?:^|[^\d])(0?[1-9]|[12]\d|3[01])[\/\-](0?[1-9]|1[0-2])[\/\-](20\d{2})\b/);
+  const latamMatch = text.match(
+    /(?:^|[^\d])(0?[1-9]|[12]\d|3[01])[\/\-](0?[1-9]|1[0-2])[\/\-](20\d{2})\b/,
+  );
   if (latamMatch) {
     const day = latamMatch[1].padStart(2, '0');
     const month = latamMatch[2].padStart(2, '0');
@@ -264,9 +362,14 @@ const IGNORED_ITEM_PATTERNS = [
  * Enlista artículos / ítems presentes en el documento analizando patrones
  * estándar en comprobantes de cualquier empresa o rubro comercial/técnico.
  */
-export const extractUniversalItemsFromText = (rawText: string): DocumentArticleItem[] => {
+export const extractUniversalItemsFromText = (
+  rawText: string,
+): DocumentArticleItem[] => {
   if (!rawText) return [];
-  const lines = rawText.split('\n').map((l) => l.trim()).filter(Boolean);
+  const lines = rawText
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
   const items: DocumentArticleItem[] = [];
 
   for (let i = 0; i < lines.length; i++) {
@@ -354,7 +457,9 @@ export const extractUniversalItemsFromText = (rawText: string): DocumentArticleI
       const name = cleanItemName(prefixMatch[2]);
       const pSinIva = parseAmountValue(prefixMatch[3]);
       const ivaPct = prefixMatch[4] ? Number(prefixMatch[4]) : null;
-      const pFinal = prefixMatch[6] ? parseAmountValue(prefixMatch[6]) : pSinIva;
+      const pFinal = prefixMatch[6]
+        ? parseAmountValue(prefixMatch[6])
+        : pSinIva;
       if (name && name.length >= 3) {
         items.push({
           codigo: code,
@@ -374,8 +479,12 @@ export const extractUniversalItemsFromText = (rawText: string): DocumentArticleI
     // Ej: • Rodillo Fusor (3) $ 4500
     // Ej: - Mano de Obra (1)
     const bulletMatch =
-      line.match(/^(?:[•\-*]\s*)?([^$\n\r()]{3,60}?)\s*\((\d+)\)(?:\s*\$?\s*([\d.,]+))?$/) ||
-      line.match(/^[•\-*]\s*([^$\n\r()]{3,60}?)(?:\s*\((\d+)\))?(?:\s*\$?\s*([\d.,]+))?$/);
+      line.match(
+        /^(?:[•\-*]\s*)?([^$\n\r()]{3,60}?)\s*\((\d+)\)(?:\s*\$?\s*([\d.,]+))?$/,
+      ) ||
+      line.match(
+        /^[•\-*]\s*([^$\n\r()]{3,60}?)(?:\s*\((\d+)\))?(?:\s*\$?\s*([\d.,]+))?$/,
+      );
     if (bulletMatch) {
       const name = cleanItemName(bulletMatch[1]);
       const qty = bulletMatch[2] ? parseInt(bulletMatch[2], 10) : 1;
@@ -432,7 +541,11 @@ export const extractUniversalItemsFromText = (rawText: string): DocumentArticleI
         : pSinIva
           ? pSinIva * qty
           : null;
-      if (name && name.length >= 3 && !/^(telefono|celular|fecha|comprobante)/i.test(name)) {
+      if (
+        name &&
+        name.length >= 3 &&
+        !/^(telefono|celular|fecha|comprobante)/i.test(name)
+      ) {
         items.push({
           codigo: null,
           nombre: name,
@@ -478,18 +591,25 @@ export const extractUniversalHeuristicsFromText = (
   }
 
   // CUIT / Tax IDs
-  const allCuits = cleanText.match(/\b(?:20|23|24|27|30|33|34)[-\s]?\d{8}[-\s]?\d\b/g) || [];
+  const allCuits =
+    cleanText.match(/\b(?:20|23|24|27|30|33|34)[-\s]?\d{8}[-\s]?\d\b/g) || [];
   const primaryTaxId = allCuits[0] ? allCuits[0].replace(/\s+/g, '') : null;
 
   // Número de comprobante: Codigo01Nro.00008-00041980 o Nro: 0001-00001234
   const docNumMatch =
-    cleanText.match(/(?:n[°ºro.\s]*|comprobante\s*[:#]?\s*|nro\.?)(\d{4,5}\s*-\s*\d{6,8})/i) ||
-    cleanText.match(/(?:factura|remito|pedido|orden|contrato|nro\.?)\s*[#n°º:]*\s*([A-Z0-9-]{4,20})/i);
+    cleanText.match(
+      /(?:n[°ºro.\s]*|comprobante\s*[:#]?\s*|nro\.?)(\d{4,5}\s*-\s*\d{6,8})/i,
+    ) ||
+    cleanText.match(
+      /(?:factura|remito|pedido|orden|contrato|nro\.?)\s*[#n°º:]*\s*([A-Z0-9-]{4,20})/i,
+    );
 
   // Fechas: principal y vencimiento
   const documentDate = parseSpanishOrIsoDate(cleanText);
   let dueDate: string | null = null;
-  const vtoMatch = cleanText.match(/(?:fechavto\.?|vto\.?|vencimiento|fecha\s+de\s+vencimiento)[:\s]*([^\n\r]+)/i);
+  const vtoMatch = cleanText.match(
+    /(?:fechavto\.?|vto\.?|vencimiento|fecha\s+de\s+vencimiento)[:\s]*([^\n\r]+)/i,
+  );
   if (vtoMatch) {
     dueDate = parseSpanishOrIsoDate(vtoMatch[1]);
   }
@@ -503,7 +623,9 @@ export const extractUniversalHeuristicsFromText = (
 
   // Importe Total
   const totalMatch =
-    cleanText.match(/(?:total(?:\s+general|\s+a\s+pagar|\s+hc)?|importe\s+total)\s*[:$]?\s*(?:ARS|USD|U\$S|\$)?\s*([\d.,]{2,18})/i) ||
+    cleanText.match(
+      /(?:total(?:\s+general|\s+a\s+pagar|\s+hc)?|importe\s+total)\s*[:$]?\s*(?:ARS|USD|U\$S|\$)?\s*([\d.,]{2,18})/i,
+    ) ||
     cleanText.match(/\$\s*([\d.]+,\d{2})/) ||
     cleanText.match(/\$\s*(\d{4,9})/);
   const totalAmount = totalMatch ? parseAmountValue(totalMatch[1]) : null;
@@ -511,14 +633,22 @@ export const extractUniversalHeuristicsFromText = (
   // IVA e Importe Neto
   let taxAmount: number | null = null;
   let netAmount: number | null = null;
-  const ivaMatch = cleanText.match(/(?:iva|21%|10\.5%)\s*[:$]?\s*([\d.,]{2,18})/i);
+  const ivaMatch = cleanText.match(
+    /(?:iva|21%|10\.5%)\s*[:$]?\s*([\d.,]{2,18})/i,
+  );
   if (ivaMatch) {
     taxAmount = parseAmountValue(ivaMatch[1]);
   }
-  const subtotalMatch = cleanText.match(/(?:subtotal|neto|sub-total)\s*[:$]?\s*([\d.,]{2,18})/i);
+  const subtotalMatch = cleanText.match(
+    /(?:subtotal|neto|sub-total)\s*[:$]?\s*([\d.,]{2,18})/i,
+  );
   if (subtotalMatch) {
     netAmount = parseAmountValue(subtotalMatch[1]);
-  } else if (totalAmount !== null && taxAmount !== null && totalAmount >= taxAmount) {
+  } else if (
+    totalAmount !== null &&
+    taxAmount !== null &&
+    totalAmount >= taxAmount
+  ) {
     netAmount = Math.round((totalAmount - taxAmount) * 100) / 100;
   }
 
@@ -527,12 +657,16 @@ export const extractUniversalHeuristicsFromText = (
   const cae = caeMatch ? caeMatch[1] : null;
 
   // Condición fiscal (Responsable inscripto, Monotributo, Exento)
-  const taxCondMatch = cleanText.match(/\b(responsable\s*inscripto|monotributo|exento|consumidor\s*final)\b/i);
+  const taxCondMatch = cleanText.match(
+    /\b(responsable\s*inscripto|monotributo|exento|consumidor\s*final)\b/i,
+  );
   const taxCondition = taxCondMatch ? taxCondMatch[1] : null;
 
   // Letra del comprobante en Argentina ('A', 'B', 'C', 'M', 'E', 'R', 'X')
   const letterMatch =
-    cleanText.match(/\b(?:FACTURA|NOTA DE D[EÉ]BITO|NOTA DE CR[EÉ]DITO|REMITO|RECIBO)\s+([ABCMERX])\b/i) ||
+    cleanText.match(
+      /\b(?:FACTURA|NOTA DE D[EÉ]BITO|NOTA DE CR[EÉ]DITO|REMITO|RECIBO)\s+([ABCMERX])\b/i,
+    ) ||
     cleanText.match(/\bCOD(?:IGO)?\.?\s*\d+\s+([ABCMERX])\b/i) ||
     cleanText.match(/(?:^|\n|\s)LETRA\s*[:\s]*([ABCMERX])\b/i);
   const documentLetter = letterMatch ? letterMatch[1].toUpperCase() : null;
@@ -541,38 +675,58 @@ export const extractUniversalHeuristicsFromText = (
   const posMatch =
     cleanText.match(/(?:punto\s+de\s+venta|pto\.\s*vta|pv)[:\s]*(\d{1,5})/i) ||
     (docNumMatch ? docNumMatch[1].match(/^(\d{4,5})-/) : null);
-  const pointOfSale = posMatch ? (posMatch[1] || posMatch[0].replace('-', '')).padStart(4, '0') : null;
+  const pointOfSale = posMatch
+    ? (posMatch[1] || posMatch[0].replace('-', '')).padStart(4, '0')
+    : null;
 
   // Vencimiento CAE
-  const caeVtoMatch = cleanText.match(/(?:vto\.?\s*(?:de\s*)?cae|vencimiento\s*cae)[:\s]*([^\n\r]+)/i);
+  const caeVtoMatch = cleanText.match(
+    /(?:vto\.?\s*(?:de\s*)?cae|vencimiento\s*cae)[:\s]*([^\n\r]+)/i,
+  );
   const caeDueDate = caeVtoMatch ? parseSpanishOrIsoDate(caeVtoMatch[1]) : null;
 
   // Orden de Compra asociada
-  const ocMatch = cleanText.match(/(?:orden\s+de\s+compra|o\.?c\.?|orden\s+compra)[:\s#]*([A-Za-z0-9\-\/]{3,30})/i);
+  const ocMatch = cleanText.match(
+    /(?:orden\s+de\s+compra|o\.?c\.?|orden\s+compra)[:\s#]*([A-Za-z0-9\-\/]{3,30})/i,
+  );
   const purchaseOrderNumber = ocMatch ? ocMatch[1].trim() : null;
 
   // Monto no gravado / exento
-  const exemptMatch = cleanText.match(/(?:no\s+gravado|importe\s+exento|exento)[:\s]*\$?\s*([0-9.,]+)/i);
+  const exemptMatch = cleanText.match(
+    /(?:no\s+gravado|importe\s+exento|exento)[:\s]*\$?\s*([0-9.,]+)/i,
+  );
   const exemptAmount = exemptMatch ? parseAmountValue(exemptMatch[1]) : null;
 
   // Percepciones / otros tributos
-  const otherTaxMatch = cleanText.match(/(?:percepci[oó]n|percepciones|iibb|otros\s+tributos)[:\s]*\$?\s*([0-9.,]+)/i);
-  const otherTaxesAmount = otherTaxMatch ? parseAmountValue(otherTaxMatch[1]) : null;
+  const otherTaxMatch = cleanText.match(
+    /(?:percepci[oó]n|percepciones|iibb|otros\s+tributos)[:\s]*\$?\s*([0-9.,]+)/i,
+  );
+  const otherTaxesAmount = otherTaxMatch
+    ? parseAmountValue(otherTaxMatch[1])
+    : null;
 
   // Empresa de transporte / transportista (en remitos)
-  const carrierMatch = cleanText.match(/(?:transporte|transportista|chofer|expreso)[:\s]*([^\n\r]{3,60})/i);
+  const carrierMatch = cleanText.match(
+    /(?:transporte|transportista|chofer|expreso)[:\s]*([^\n\r]{3,60})/i,
+  );
   const carrierName = carrierMatch ? carrierMatch[1].trim() : null;
 
   // Sector / Departamento / Centro de costos
-  const deptMatch = cleanText.match(/(?:sector|departamento|dpto|centro\s+de\s+costos?|c\.?c\.?)[:\s]*([^\n\r]{3,50})/i);
+  const deptMatch = cleanText.match(
+    /(?:sector|departamento|dpto|centro\s+de\s+costos?|c\.?c\.?)[:\s]*([^\n\r]{3,50})/i,
+  );
   const department = deptMatch ? deptMatch[1].trim() : null;
 
   // Sucursal / Depósito
-  const branchMatch = cleanText.match(/(?:sucursal|planta|dep[oó]sito)[:\s]*([^\n\r]{3,50})/i);
+  const branchMatch = cleanText.match(
+    /(?:sucursal|planta|dep[oó]sito)[:\s]*([^\n\r]{3,50})/i,
+  );
   const branch = branchMatch ? branchMatch[1].trim() : null;
 
   // Período facturado
-  const periodMatch = cleanText.match(/(?:per[ií]odo\s+(?:facturado|desde|mes)?|mes)[:\s]*([^\n\r]{4,30})/i);
+  const periodMatch = cleanText.match(
+    /(?:per[ií]odo\s+(?:facturado|desde|mes)?|mes)[:\s]*([^\n\r]{4,30})/i,
+  );
   const period = periodMatch ? periodMatch[1].trim() : null;
 
   // Separar encabezado (Emisor) de bloque cliente (Receptor)
@@ -585,13 +739,17 @@ export const extractUniversalHeuristicsFromText = (
       : cleanText.slice(0, 1200).trim();
   const clientBlockText =
     clientSectionMatch && clientSectionMatch.index !== undefined
-      ? cleanText.slice(clientSectionMatch.index, clientSectionMatch.index + 450).trim()
+      ? cleanText
+          .slice(clientSectionMatch.index, clientSectionMatch.index + 450)
+          .trim()
       : '';
 
   const cleanPartyName = (raw?: string | null): string | null => {
     if (!raw) return null;
     const trimmed = raw
-      .split(/\b(?:c\.?u\.?i\.?t\.?|d\.?n\.?i\.?|domicilio|direcci[oó]n|condici[oó]n|iva)\b/i)[0]
+      .split(
+        /\b(?:c\.?u\.?i\.?t\.?|d\.?n\.?i\.?|domicilio|direcci[oó]n|condici[oó]n|iva)\b/i,
+      )[0]
       .replace(/\d{5,}.*$/, '')
       .replace(/^[\s:\-–—]+|[\s:\-–—]+$/g, '')
       .trim();
@@ -606,24 +764,40 @@ export const extractUniversalHeuristicsFromText = (
 
   // Emisor / Proveedor: solo tomar "Razón social:" del header si hay bloque de cliente abajo o cabecera fiscal AFIP;
   // en presupuestos/notas sin bloque cliente aparte, "Razón social:" corresponde al destinatario.
-  let issuerMatch = cleanText.match(/(?:proveedor|emisor|empresa)\s*:\s*([^\n]{3,90})/i);
+  let issuerMatch = cleanText.match(
+    /(?:proveedor|emisor|empresa)\s*:\s*([^\n]{3,90})/i,
+  );
   if (!issuerMatch && (hasExplicitClientBlock || hasFiscalIssuerHeader)) {
-    issuerMatch = headerBlock.match(/(?:raz[oó]n\s+social|denominaci[oó]n)\s*:\s*([^\n]{3,90})/i);
+    issuerMatch = headerBlock.match(
+      /(?:raz[oó]n\s+social|denominaci[oó]n)\s*:\s*([^\n]{3,90})/i,
+    );
   }
   let issuerName = cleanPartyName(issuerMatch?.[1]);
   if (!issuerName && /HELP\s*COPIES/i.test(headerBlock)) {
     issuerName = 'HELP COPIES S.R.L.';
   }
   if (!issuerName && headerBlock) {
-    const headerLines = headerBlock.split('\n').map((l) => l.trim()).filter(Boolean).slice(0, 12);
+    const headerLines = headerBlock
+      .split('\n')
+      .map((l) => l.trim())
+      .filter(Boolean)
+      .slice(0, 12);
     for (const hLine of headerLines) {
-      if (/^(?:factura|remito|presupuesto|nota\s+de|recibo|orden\s+de|original|duplicado|triplicado|afip|arca|comprobante|fecha|cuit|punto\s+de\s+venta|ingresos\s+brutos|iva\b)/i.test(hLine)) {
+      if (
+        /^(?:factura|remito|presupuesto|nota\s+de|recibo|orden\s+de|original|duplicado|triplicado|afip|arca|comprobante|fecha|cuit|punto\s+de\s+venta|ingresos\s+brutos|iva\b)/i.test(
+          hLine,
+        )
+      ) {
         continue;
       }
       if (/^(?:raz[oó]n\s+social|cliente|se[ñn]or(?:es)?)\s*:/i.test(hLine)) {
         continue;
       }
-      if (/\b(?:S\.?\s*A\.?\s*S?\.?|S\.?\s*R\.?\s*L\.?|S\.?\s*C\.?\s*A\.?|S\.?\s*H\.?|COOPERATIVA|FUNDACI[OÓ]N|ASOCIACI[OÓ]N)\b/i.test(hLine)) {
+      if (
+        /\b(?:S\.?\s*A\.?\s*S?\.?|S\.?\s*R\.?\s*L\.?|S\.?\s*C\.?\s*A\.?|S\.?\s*H\.?|COOPERATIVA|FUNDACI[OÓ]N|ASOCIACI[OÓ]N)\b/i.test(
+          hLine,
+        )
+      ) {
         const candidate = cleanPartyName(hLine);
         if (candidate) {
           issuerName = candidate;
@@ -639,18 +813,28 @@ export const extractUniversalHeuristicsFromText = (
   );
   if (!recipientMatch) {
     if (clientBlockText) {
-      recipientMatch = clientBlockText.match(/raz[oó]n\s+social[:\s]*([^\n\r]{3,90})/i);
+      recipientMatch = clientBlockText.match(
+        /raz[oó]n\s+social[:\s]*([^\n\r]{3,90})/i,
+      );
     } else if (!hasFiscalIssuerHeader) {
-      recipientMatch = cleanText.match(/raz[oó]n\s+social[:\s]*([^\n\r]{3,90})/i);
+      recipientMatch = cleanText.match(
+        /raz[oó]n\s+social[:\s]*([^\n\r]{3,90})/i,
+      );
     }
   }
   let recipientName = cleanPartyName(recipientMatch?.[1]);
-  if (recipientName && issuerName && recipientName.toLowerCase() === issuerName.toLowerCase()) {
+  if (
+    recipientName &&
+    issuerName &&
+    recipientName.toLowerCase() === issuerName.toLowerCase()
+  ) {
     recipientName = null;
   }
 
   // Domicilio y Localidad
-  const addrMatch = cleanText.match(/(?:domicilio|direcci[oó]n|entrega\s+en)[:\s]*([^\n\r]{4,100})/i);
+  const addrMatch = cleanText.match(
+    /(?:domicilio|direcci[oó]n|entrega\s+en)[:\s]*([^\n\r]{4,100})/i,
+  );
   const locMatch = cleanText.match(/Localidad[:\s]*([^\n\r]{3,60})/i);
   let deliveryAddress = addrMatch ? addrMatch[1].trim() : null;
   if (deliveryAddress && locMatch) {
@@ -660,18 +844,22 @@ export const extractUniversalHeuristicsFromText = (
   }
 
   // Teléfono / Celular
-  const phoneMatch = cleanText.match(/(?:tel[eé]fono|celular|tel|cel)[:\s]*([0-9\s\(\)\-\+]{6,25})/i);
+  const phoneMatch = cleanText.match(
+    /(?:tel[eé]fono|celular|tel|cel)[:\s]*([0-9\s\(\)\-\+]{6,25})/i,
+  );
   const recipientPhone = phoneMatch ? phoneMatch[1].trim() : null;
 
   // Email
-  const emailMatch = cleanText.match(/(?:e-?mail|correo)[:\s]*([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/i);
+  const emailMatch = cleanText.match(
+    /(?:e-?mail|correo)[:\s]*([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})/i,
+  );
   const recipientEmail = emailMatch ? emailMatch[1].trim() : null;
 
   // Identificar CUIT de cliente y emisor con precisión
   const normalizedCuits = allCuits.map((c) => c.replace(/\s+/g, ''));
-  const headerCuits = (headerBlock.match(/\b(?:20|23|24|27|30|33|34)[-\s]?\d{8}[-\s]?\d\b/g) || []).map((c) =>
-    c.replace(/\s+/g, ''),
-  );
+  const headerCuits = (
+    headerBlock.match(/\b(?:20|23|24|27|30|33|34)[-\s]?\d{8}[-\s]?\d\b/g) || []
+  ).map((c) => c.replace(/\s+/g, ''));
   let recipientTaxId: string | null = null;
   let issuerTaxId: string | null = null;
 
@@ -679,7 +867,9 @@ export const extractUniversalHeuristicsFromText = (
     /(?:apellido\s+y\s+nombre(?:\s*\/\s*raz[oó]n\s+social)?|se[ñn]or(?:es)?|cliente|destinatario|comprador)[:\s]*([\s\S]{1,280}?)(?:\b(?:transferencia|c\.?a\.?e\.?|precio|total|subtotal|act:)\b|$)/i,
   );
   if (clientBlockMatch) {
-    const clientCuits = clientBlockMatch[0].match(/\b(?:20|23|24|27|30|33|34)[-\s]?\d{8}[-\s]?\d\b/g);
+    const clientCuits = clientBlockMatch[0].match(
+      /\b(?:20|23|24|27|30|33|34)[-\s]?\d{8}[-\s]?\d\b/g,
+    );
     if (clientCuits && clientCuits.length > 0) {
       recipientTaxId = clientCuits[0].replace(/\s+/g, '');
       issuerTaxId =
@@ -699,19 +889,31 @@ export const extractUniversalHeuristicsFromText = (
     } else {
       issuerTaxId = headerCuits[0] || primaryTaxId;
       recipientTaxId =
-        recipientTaxId || normalizedCuits.find((c) => c !== issuerTaxId) || null;
+        recipientTaxId ||
+        normalizedCuits.find((c) => c !== issuerTaxId) ||
+        null;
     }
   }
 
   // Responsable / Contacto / Firma
   const responsibleMatch =
-    cleanText.match(/(?:saluda\s*(?:a\s*usted\s*)?atte:?)\s*([A-Za-zÁÉÍÓÚáéíóúÑñ\s]{3,50})/i) ||
-    cleanText.match(/(?:contacto|vendedor|responsable|solicitante|autorizado\s+por|firmante)\s*:\s*([^\n\r]{3,60})/i) ||
-    cleanText.match(/(?<!servicio\s)(?<!soporte\s)\bt[eé]cnico\s*:\s*([^\n\r]{3,60})/i);
-  const responsiblePerson = responsibleMatch ? responsibleMatch[1].trim() : null;
+    cleanText.match(
+      /(?:saluda\s*(?:a\s*usted\s*)?atte:?)\s*([A-Za-zÁÉÍÓÚáéíóúÑñ\s]{3,50})/i,
+    ) ||
+    cleanText.match(
+      /(?:contacto|vendedor|responsable|solicitante|autorizado\s+por|firmante)\s*:\s*([^\n\r]{3,60})/i,
+    ) ||
+    cleanText.match(
+      /(?<!servicio\s)(?<!soporte\s)\bt[eé]cnico\s*:\s*([^\n\r]{3,60})/i,
+    );
+  const responsiblePerson = responsibleMatch
+    ? responsibleMatch[1].trim()
+    : null;
 
   // Forma de pago y observaciones
-  const paymentTermsMatch = cleanText.match(/(?:forma\s+de\s+pago|condici[oó]n\s+de\s+venta|cta\.?\s*cte\.?|validez(?:\s+de\s+la\s+propuesta)?)[:\s]*([^\n\r]{3,100})/i);
+  const paymentTermsMatch = cleanText.match(
+    /(?:forma\s+de\s+pago|condici[oó]n\s+de\s+venta|cta\.?\s*cte\.?|validez(?:\s+de\s+la\s+propuesta)?)[:\s]*([^\n\r]{3,100})/i,
+  );
   const paymentTerms = paymentTermsMatch ? paymentTermsMatch[1].trim() : null;
 
   const paymentMethod = /transferencia/i.test(cleanText)
@@ -724,9 +926,14 @@ export const extractUniversalHeuristicsFromText = (
 
   // Extraer pares dinámicos "Etiqueta: Valor" presentes en el documento (agnóstico al rubro)
   const attributes: Record<string, string | number | boolean | null> = {};
-  const lines = cleanText.split('\n').map((l) => l.trim()).filter(Boolean);
+  const lines = cleanText
+    .split('\n')
+    .map((l) => l.trim())
+    .filter(Boolean);
   for (const line of lines.slice(0, 60)) {
-    const kv = line.match(/^([A-Za-zÁÉÍÓÚáéíóúÑñ0-9\s./()-]{2,35}):\s*(.{1,100})$/);
+    const kv = line.match(
+      /^([A-Za-zÁÉÍÓÚáéíóúÑñ0-9\s./()-]{2,35}):\s*(.{1,100})$/,
+    );
     if (kv) {
       const key = kv[1].trim().toLowerCase().replace(/\s+/g, '_');
       if (!attributes[key] && Object.keys(attributes).length < 20) {
@@ -742,9 +949,10 @@ export const extractUniversalHeuristicsFromText = (
   if (department) attributes['sector'] = department;
 
   const firstLines = lines.slice(0, 3).join(' · ').slice(0, 220);
-  const summary = cleanText.length > 20
-    ? `Documento clasificado como ${detectedType.replace(/_/g, ' ')}. ${firstLines}`
-    : `Archivo PDF registrado (${originalFileName}). Procesado con motor OCR nativo.`;
+  const summary =
+    cleanText.length > 20
+      ? `Documento clasificado como ${detectedType.replace(/_/g, ' ')}. ${firstLines}`
+      : `Archivo PDF registrado (${originalFileName}). Procesado con motor OCR nativo.`;
 
   const tags = [detectedType];
   if (documentLetter) tags.push(`letra_${documentLetter.toLowerCase()}`);
@@ -809,4 +1017,3 @@ export const extractUniversalHeuristicsFromText = (
     tokensUsed: 0,
   };
 };
-

@@ -82,14 +82,14 @@ export class CompaniesController {
   @RequirePermission('MANAGE_COMPANY_PROFILE')
   reclassifyMyCompanyDocuments(@GetUser() user: any) {
     const companyId = this.assertTenantProfileAccess(user);
-    return this.companiesService.reclassifyDocumentsForCompany(companyId);
+    return this.companiesService.reclassifyDocumentsForCompany(
+      companyId,
+      user.id,
+    );
   }
 
   @Post()
-  create(
-    @Body() createCompanyDto: CreateCompanyDto,
-    @GetUser() user: any,
-  ) {
+  create(@Body() createCompanyDto: CreateCompanyDto, @GetUser() user: any) {
     assertPlatformSuperAdmin(
       user,
       'Acceso denegado: El módulo de compañías está reservado exclusivamente para el Super Administrador de la plataforma.',
@@ -116,10 +116,7 @@ export class CompaniesController {
   }
 
   @Get(':id/users')
-  getCompanyUsers(
-    @Param('id', ParseIntPipe) id: number,
-    @GetUser() user: any,
-  ) {
+  getCompanyUsers(@Param('id', ParseIntPipe) id: number, @GetUser() user: any) {
     assertPlatformSuperAdmin(user);
     return this.usersService.findAll(id);
   }
@@ -175,10 +172,7 @@ export class CompaniesController {
   }
 
   @Delete(':id')
-  remove(
-    @Param('id', ParseIntPipe) id: number,
-    @GetUser() user: any,
-  ) {
+  remove(@Param('id', ParseIntPipe) id: number, @GetUser() user: any) {
     assertPlatformSuperAdmin(user);
     return this.companiesService.remove(id, user.id);
   }

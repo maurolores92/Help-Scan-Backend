@@ -48,8 +48,9 @@ export const buildDocumentSearchWhere = (
     andConditions.push({ fiscalDirection });
   }
 
+  // Contraparte: el documento la tiene como cliente o como proveedor
   if (clientId) {
-    andConditions.push({ clientId });
+    andConditions.push({ [Op.or]: [{ clientId }, { supplierId: clientId }] });
   }
 
   if (userId) {
@@ -64,7 +65,12 @@ export const buildDocumentSearchWhere = (
     const today = new Date();
     const todayIso = today.toISOString().slice(0, 10);
     andConditions.push({
-      paymentStatus: { [Op.in]: [DocumentPaymentStatus.PENDING, DocumentPaymentStatus.SCHEDULED] },
+      paymentStatus: {
+        [Op.in]: [
+          DocumentPaymentStatus.PENDING,
+          DocumentPaymentStatus.SCHEDULED,
+        ],
+      },
     });
 
     if (dueFilter === 'OVERDUE') {
@@ -88,7 +94,9 @@ export const buildDocumentSearchWhere = (
   }
 
   if (purchaseOrderNumber) {
-    andConditions.push({ purchaseOrderNumber: { [likeOp]: `%${purchaseOrderNumber.trim()}%` } });
+    andConditions.push({
+      purchaseOrderNumber: { [likeOp]: `%${purchaseOrderNumber.trim()}%` },
+    });
   }
 
   if (department) {
@@ -100,7 +108,9 @@ export const buildDocumentSearchWhere = (
   }
 
   if (recipientTaxId) {
-    andConditions.push({ recipientTaxId: { [likeOp]: `%${recipientTaxId.trim()}%` } });
+    andConditions.push({
+      recipientTaxId: { [likeOp]: `%${recipientTaxId.trim()}%` },
+    });
   }
 
   if (minAmount !== undefined || maxAmount !== undefined) {
@@ -141,8 +151,12 @@ export const buildDocumentSearchWhere = (
       { responsiblePerson: { [likeOp]: wildcard } },
       { summary: { [likeOp]: wildcard } },
       { rawText: { [likeOp]: wildcard } },
-      literal(`CAST("Document"."extracted_data" AS TEXT) ILIKE '%${escapedLiteralTerm}%'`),
-      literal(`CAST("Document"."tags" AS TEXT) ILIKE '%${escapedLiteralTerm}%'`),
+      literal(
+        `CAST("Document"."extracted_data" AS TEXT) ILIKE '%${escapedLiteralTerm}%'`,
+      ),
+      literal(
+        `CAST("Document"."tags" AS TEXT) ILIKE '%${escapedLiteralTerm}%'`,
+      ),
       literal(
         `to_tsvector('spanish', coalesce("Document"."raw_text", '') || ' ' || coalesce("Document"."summary", '')) @@ plainto_tsquery('spanish', '${escapedLiteralTerm}')`,
       ),

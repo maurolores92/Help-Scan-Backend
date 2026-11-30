@@ -5,6 +5,7 @@ import { Document } from '../documents/document.model';
 import { DocumentLink } from '../documents/models/document-link.model';
 import { ClientsService } from './clients.service';
 import { ClientsController } from './clients.controller';
+import { SupplierRegistryService } from './services/supplier-registry.service';
 import { AuditModule } from '../audit/audit.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 
@@ -15,7 +16,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     NotificationsModule,
   ],
   controllers: [ClientsController],
-  providers: [ClientsService],
-  exports: [SequelizeModule, ClientsService],
+  providers: [ClientsService, SupplierRegistryService],
+  exports: [SequelizeModule, ClientsService, SupplierRegistryService],
 })
 export class ClientsModule {}

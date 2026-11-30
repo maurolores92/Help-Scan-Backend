@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnApplicationBootstrap, Optional } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+  Optional,
+} from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
 import { Op } from 'sequelize';
 import {
@@ -21,6 +26,7 @@ import {
   resolveDefaultPaymentStatus,
 } from '../helpers/document-fiscal-checks.helper';
 import { ClientsService } from '../../clients/clients.service';
+import { SupplierRegistryService } from '../../clients/services/supplier-registry.service';
 import { TenantQuotasService } from '../../plans/services/tenant-quotas.service';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { AuditService } from '../../audit/audit.service';
@@ -77,6 +83,7 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
     private readonly auditService: AuditService,
     @Optional() private readonly clientsService?: ClientsService,
     @Optional() private readonly documentFormsService?: DocumentFormsService,
+    @Optional() private readonly supplierRegistry?: SupplierRegistryService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -85,7 +92,9 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
     try {
       const pendingDocs = await this.documentModel.findAll({
         where: {
-          status: { [Op.in]: [DocumentStatus.PENDING, DocumentStatus.PROCESSING] },
+          status: {
+            [Op.in]: [DocumentStatus.PENDING, DocumentStatus.PROCESSING],
+          },
         },
         attributes: ['id'],
         order: [['createdAt', 'ASC']],
@@ -96,7 +105,9 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
         this.enqueue(doc.id, null);
       }
     } catch (err: any) {
-      this.logger.warn(`No se pudieron re-encolar documentos pendientes al inicio: ${err?.message}`);
+      this.logger.warn(
+        `No se pudieron re-encolar documentos pendientes al inicio: ${err?.message}`,
+      );
     }
   }
 
@@ -113,7 +124,9 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
     const activeDocs = await this.documentModel.findAll({
       where: {
         companyId,
-        status: { [Op.in]: [DocumentStatus.PENDING, DocumentStatus.PROCESSING] },
+        status: {
+          [Op.in]: [DocumentStatus.PENDING, DocumentStatus.PROCESSING],
+        },
       },
       attributes: ['id', 'originalName', 'status', 'source', 'createdAt'],
       order: [['createdAt', 'ASC']],
@@ -173,7 +186,8 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
     action: 'processing' | 'processed' | 'error',
   ): void {
     void this.emitCompanyQueueSnapshot(doc.companyId);
-    if (!doc.companyId || doc.companyId <= 0 || process.env.NODE_ENV === 'test') return;
+    if (!doc.companyId || doc.companyId <= 0 || process.env.NODE_ENV === 'test')
+      return;
     (this.notificationsService as any).emitCompanyEvent?.(
       doc.companyId,
       'documents:updated',
@@ -188,7 +202,10 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
   }
 
   private drainQueue(): void {
-    while (this.activeWorkers < MAX_CONCURRENT_EXTRACTIONS && this.queue.length > 0) {
+    while (
+      this.activeWorkers < MAX_CONCURRENT_EXTRACTIONS &&
+      this.queue.length > 0
+    ) {
       const job = this.queue.shift()!;
       this.activeWorkers++;
 
@@ -219,7 +236,11 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
       status: DocumentStatus.PROCESSING,
       errorMessage: null,
     });
-    this.emitCompanyDocumentUpdate(doc, DocumentStatus.PROCESSING, 'processing');
+    this.emitCompanyDocumentUpdate(
+      doc,
+      DocumentStatus.PROCESSING,
+      'processing',
+    );
 
     try {
       const fullPath = resolveSafeStorageFilePath(
@@ -239,7 +260,9 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
           ? DocumentStatus.VALIDATED
           : DocumentStatus.PENDING_APPROVAL;
 
-      const discountMeta = extractDiscountInputFromMetadata(extraction.extractedData);
+      const discountMeta = extractDiscountInputFromMetadata(
+        extraction.extractedData,
+      );
       const fiscalEval = await this.fiscalChecksService.evaluateDocument(
         doc.companyId,
         {
@@ -263,14 +286,28 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
       const defaultPaymentStatus =
         doc.paymentStatus && doc.paymentStatus !== DocumentPaymentStatus.PENDING
           ? doc.paymentStatus
-          : (resolveDefaultPaymentStatus(extraction.documentType) as DocumentPaymentStatus);
+          : (resolveDefaultPaymentStatus(
+              extraction.documentType,
+            ) as DocumentPaymentStatus);
 
-      const companyModel = this.documentModel?.sequelize?.models?.['Company'] as any;
+      const companyModel = this.documentModel?.sequelize?.models?.[
+        'Company'
+      ] as any;
       const companyProfile: CompanyFiscalIdentity | null =
         companyModel && typeof companyModel.findByPk === 'function'
           ? await companyModel
               .findByPk(doc.companyId, {
-                attributes: ['id', 'name', 'legalName', 'tradeName', 'taxId', 'taxCondition', 'phone', 'address', 'email'],
+                attributes: [
+                  'id',
+                  'name',
+                  'legalName',
+                  'tradeName',
+                  'taxId',
+                  'taxCondition',
+                  'phone',
+                  'address',
+                  'email',
+                ],
                 raw: true,
               })
               .catch(() => null)
@@ -295,15 +332,20 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
             .resolveFormByDocumentType(doc.companyId, extraction.documentType)
             .catch(() => null)
         : null;
-      const canonicalDocumentType = resolvedForm?.code || extraction.documentType;
+      const canonicalDocumentType =
+        resolvedForm?.code || extraction.documentType;
       const typeHints = this.documentFormsService
         ? this.documentFormsService.inferCoreAndCustomHintsFromRawType(
             extraction.documentType,
             canonicalDocumentType,
             extraction.documentLetter,
           )
-        : { documentLetter: extraction.documentLetter || undefined, customDefaults: {} };
-      const effectiveLetter = typeHints.documentLetter ?? extraction.documentLetter ?? null;
+        : {
+            documentLetter: extraction.documentLetter || undefined,
+            customDefaults: {},
+          };
+      const effectiveLetter =
+        typeHints.documentLetter ?? extraction.documentLetter ?? null;
 
       const clientResolution = resolveClientPartyForDocument({
         documentType: canonicalDocumentType,
@@ -322,7 +364,9 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
       });
 
       const matchedClient =
-        this.clientsService && clientResolution.shouldLinkClient && clientResolution.party
+        this.clientsService &&
+        clientResolution.shouldLinkClient &&
+        clientResolution.party
           ? await this.clientsService
               .resolveOrCreateClientForDocument(doc.companyId, {
                 ...clientResolution.party,
@@ -331,18 +375,46 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
                 sourceDocumentName: doc.originalName,
                 actorUserId: actorUserId ?? doc.userId ?? null,
                 fiscalDirection: resolvedDirection,
-                allowPurchaseOrderClient: clientResolution.allowPurchaseOrderClient,
+                allowPurchaseOrderClient:
+                  clientResolution.allowPurchaseOrderClient,
                 companyProfile,
               })
               .catch(() => null)
           : null;
 
+      const supplierId = this.supplierRegistry
+        ? await this.supplierRegistry
+            .resolveSupplierIdForDocument(
+              doc.companyId,
+              {
+                documentType: canonicalDocumentType,
+                fiscalDirection: resolvedDirection,
+                issuerName: extraction.issuerName,
+                issuerTaxId: extraction.issuerTaxId,
+                recipientName: extraction.recipientName,
+                recipientTaxId: extraction.recipientTaxId,
+                recipientEmail: extraction.recipientEmail,
+                recipientPhone: extraction.recipientPhone,
+                deliveryAddress: extraction.deliveryAddress,
+                taxCondition: extraction.taxCondition,
+                extractedData: extraction.extractedData,
+              },
+              {
+                companyProfile,
+                actorUserId: actorUserId ?? doc.userId ?? null,
+                sourceDocumentName: doc.originalName,
+              },
+            )
+            .catch(() => null)
+        : null;
+
       await doc.update({
         status: nextStatus,
         paymentStatus: defaultPaymentStatus,
         fiscalDirection: resolvedDirection,
+        supplierId,
         clientId: clientResolution.shouldLinkClient
-          ? matchedClient?.id ?? doc.clientId ?? null
+          ? (matchedClient?.id ?? doc.clientId ?? null)
           : null,
         duplicateOfDocumentId: fiscalEval.duplicateOfDocumentId,
         validationWarnings: fiscalEval.validationWarnings,
@@ -355,11 +427,15 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
         issuerTaxId: extraction.issuerTaxId,
         recipientName:
           extraction.recipientName ||
-          (clientResolution.targetSide === 'recipient' ? matchedClient?.name : null) ||
+          (clientResolution.targetSide === 'recipient'
+            ? matchedClient?.name
+            : null) ||
           null,
         recipientTaxId:
           extraction.recipientTaxId ||
-          (clientResolution.targetSide === 'recipient' ? matchedClient?.taxId : null) ||
+          (clientResolution.targetSide === 'recipient'
+            ? matchedClient?.taxId
+            : null) ||
           null,
         recipientPhone: extraction.recipientPhone,
         recipientEmail: extraction.recipientEmail,
@@ -385,7 +461,8 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
         branch: extraction.branch,
         period: extraction.period,
         tags: extraction.tags,
-        items: (extraction as any).items || extraction.extractedData?.items || [],
+        items:
+          (extraction as any).items || extraction.extractedData?.items || [],
         extractedData: extraction.extractedData,
         rawText: extraction.rawText,
         pageCount: extraction.pageCount,
@@ -396,14 +473,19 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
       });
 
       if (this.documentFormsService) {
-        const extractedFormData = this.documentFormsService.buildFormDataFromExtraction(
-          resolvedForm,
-          extraction.extractedData,
-          extraction.documentType,
-        );
-        if (isPurchaseOrderDocument(canonicalDocumentType) && !extractedFormData.orderScope) {
+        const extractedFormData =
+          this.documentFormsService.buildFormDataFromExtraction(
+            resolvedForm,
+            extraction.extractedData,
+            extraction.documentType,
+          );
+        if (
+          isPurchaseOrderDocument(canonicalDocumentType) &&
+          !extractedFormData.orderScope
+        ) {
           if (resolvedDirection === DocumentFiscalDirection.RECEIVED) {
-            extractedFormData.orderScope = 'OC Recibida de Cliente (Pedido de Venta)';
+            extractedFormData.orderScope =
+              'OC Recibida de Cliente (Pedido de Venta)';
           } else if (resolvedDirection === DocumentFiscalDirection.EMITTED) {
             extractedFormData.orderScope = 'OC Emitida a Proveedor (Compra)';
           }
@@ -422,7 +504,7 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
       }
 
       console.log(
-        `\x1b[92m\x1b[1m✔ [GUARDADO EXITOSO] Documento #${doc.id} ('${doc.originalName}') actualizado en base de datos (Estado: ${nextStatus})\x1b[0m`
+        `\x1b[92m\x1b[1m✔ [GUARDADO EXITOSO] Documento #${doc.id} ('${doc.originalName}') actualizado en base de datos (Estado: ${nextStatus})\x1b[0m`,
       );
 
       // Contabiliza el documento procesado en `aiDocumentsProcessed` sin gastar `maxAiQueriesMonthly`
@@ -431,9 +513,16 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
       });
 
       // Si la extracción profunda detectó más páginas que la estimación inicial, acumula el delta
-      if (extraction.pageCount && doc.pageCount && extraction.pageCount > doc.pageCount) {
+      if (
+        extraction.pageCount &&
+        doc.pageCount &&
+        extraction.pageCount > doc.pageCount
+      ) {
         const deltaPages = extraction.pageCount - doc.pageCount;
-        await this.tenantQuotasService.recordPagesUploaded(doc.companyId, deltaPages);
+        await this.tenantQuotasService.recordPagesUploaded(
+          doc.companyId,
+          deltaPages,
+        );
       }
 
       await this.auditService.log({
@@ -451,7 +540,10 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
         description: `Extracción IA completada (${extraction.documentType}) para '${doc.originalName}'`,
       });
 
-      const readableType = (extraction.documentType || 'documento').replace(/_/g, ' ');
+      const readableType = (extraction.documentType || 'documento').replace(
+        /_/g,
+        ' ',
+      );
       await this.notificationsService.dispatch({
         type: 'document.processed',
         title: `✨ Documento indexado (${readableType})`,
@@ -480,7 +572,8 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
 
       return doc;
     } catch (error: any) {
-      const errMsg = error?.message || 'Fallo desconocido durante el análisis del PDF';
+      const errMsg =
+        error?.message || 'Fallo desconocido durante el análisis del PDF';
       this.logger.error(`Fallo procesando documento #${doc.id}: ${errMsg}`);
 
       await doc.update({
@@ -502,4 +595,3 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
     }
   }
 }
-

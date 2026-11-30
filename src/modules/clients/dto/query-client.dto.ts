@@ -1,4 +1,11 @@
-import { IsBooleanString, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import {
+  IsBooleanString,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Min,
+} from 'class-validator';
 import { Type } from 'class-transformer';
 
 export class QueryClientDto {
@@ -9,6 +16,11 @@ export class QueryClientDto {
   @IsOptional()
   @IsBooleanString()
   isActive?: string;
+
+  /** Filtra la cartera por rol: clientes o proveedores. */
+  @IsOptional()
+  @IsIn(['customer', 'supplier'])
+  role?: 'customer' | 'supplier';
 
   @IsOptional()
   @Type(() => Number)

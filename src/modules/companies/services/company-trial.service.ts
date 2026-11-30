@@ -1,4 +1,9 @@
-import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import {
+  Injectable,
+  Logger,
+  OnModuleDestroy,
+  OnModuleInit,
+} from '@nestjs/common';
 import { Op } from 'sequelize';
 import { Company, CompanyStatus } from '../company.model';
 import { Users, UserStatus } from '../../users/users.model';
@@ -20,7 +25,9 @@ export class CompanyTrialService implements OnModuleInit, OnModuleDestroy {
     this.checkInterval = setInterval(
       () => {
         this.checkAndDeactivateExpiredTrials().catch((err) =>
-          this.logger.error(`Error al verificar vencimientos de prueba: ${err.message}`),
+          this.logger.error(
+            `Error al verificar vencimientos de prueba: ${err.message}`,
+          ),
         );
       },
       30 * 60 * 1000,
@@ -96,4 +103,3 @@ export class CompanyTrialService implements OnModuleInit, OnModuleDestroy {
     return deactivatedCount;
   }
 }
-
