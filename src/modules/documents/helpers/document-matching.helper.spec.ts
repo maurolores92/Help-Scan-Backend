@@ -94,4 +94,113 @@ describe('document-matching.helper', () => {
 
     expect(scored).toBeNull();
   });
+
+  it('asocia OC recibida de cliente con Factura emitida por N° de Orden de Compra (circuito Ventas, sin monto imputado)', () => {
+    const scored = scoreMatchCandidate(
+      {
+        id: 301,
+        documentType: 'factura',
+        fiscalDirection: 'EMITTED',
+        clientId: 12,
+        recipientTaxId: '30-70999888-1',
+        documentNumber: '0004-00001200',
+        purchaseOrderNumber: 'OC-0045',
+        documentDate: '2026-12-02',
+        totalAmount: 150000,
+      },
+      {
+        id: 300,
+        documentType: 'orden_compra',
+        fiscalDirection: 'RECEIVED',
+        clientId: 12,
+        issuerTaxId: '30-70999888-1',
+        documentNumber: '0045',
+        documentDate: '2026-12-01',
+        totalAmount: 150000,
+      },
+    );
+
+    expect(scored).not.toBeNull();
+    expect(scored?.isExactNumberMatch).toBe(true);
+    expect(scored?.linkType).toBe(DocumentLinkType.ORDER_FULFILLMENT);
+    expect(scored?.suggestedAppliedAmount).toBeNull();
+    expect(scored?.score).toBeGreaterThanOrEqual(85);
+  });
+
+  it('asocia OC emitida a proveedor con Factura recibida por N° de OC (circuito Compras)', () => {
+    const scored = scoreMatchCandidate(
+      {
+        id: 401,
+        documentType: 'factura',
+        fiscalDirection: 'RECEIVED',
+        supplierId: 22,
+        issuerTaxId: '30-55555555-7',
+        documentNumber: '0002-00008810',
+        purchaseOrderNumber: 'OC 2026-119',
+        documentDate: '2026-12-02',
+      },
+      {
+        id: 400,
+        documentType: 'orden_compra',
+        fiscalDirection: 'EMITTED',
+        supplierId: 22,
+        recipientTaxId: '30-55555555-7',
+        documentNumber: 'OC 2026-119',
+        documentDate: '2026-11-30',
+      },
+    );
+
+    expect(scored).not.toBeNull();
+    expect(scored?.isExactNumberMatch).toBe(true);
+    expect(scored?.linkType).toBe(DocumentLinkType.ORDER_FULFILLMENT);
+    expect(scored?.suggestedAppliedAmount).toBeNull();
+  });
+
+  it('bloquea asociación automática OC <-> Factura cuando ambas tienen el mismo sentido (EMITTED vs EMITTED)', () => {
+    const scored = scoreMatchCandidate(
+      {
+        id: 501,
+        documentType: 'factura',
+        fiscalDirection: 'EMITTED',
+        clientId: 12,
+        purchaseOrderNumber: 'OC-0045',
+      },
+      {
+        id: 500,
+        documentType: 'orden_compra',
+        fiscalDirection: 'EMITTED',
+        clientId: 12,
+        documentNumber: 'OC-0045',
+      },
+    );
+
+    expect(scored).toBeNull();
+  });
+
+  it('sugiere asociación OC <-> Factura por ítems coincidentes aunque la factura no cite el N° de OC', () => {
+    const scored = scoreMatchCandidate(
+      {
+        id: 601,
+        documentType: 'factura',
+        fiscalDirection: 'EMITTED',
+        clientId: 15,
+        documentDate: '2026-12-02',
+        items: [{ codigo: 'TONER-HP-58A', nombre: 'Toner HP 58A Negro' }],
+      },
+      {
+        id: 600,
+        documentType: 'orden_compra',
+        fiscalDirection: 'RECEIVED',
+        clientId: 15,
+        documentDate: '2026-11-28',
+        documentNumber: 'OC-770',
+        items: [{ codigo: 'TONER-HP-58A', nombre: 'Cartucho Toner HP 58A' }],
+      },
+    );
+
+    expect(scored).not.toBeNull();
+    expect(scored?.isExactNumberMatch).toBe(false);
+    expect(scored?.linkType).toBe(DocumentLinkType.ORDER_FULFILLMENT);
+    expect(scored?.reasons).toContain('Artículos / ítems coincidentes');
+  });
 });

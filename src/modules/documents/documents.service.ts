@@ -773,6 +773,12 @@ export class DocumentsService {
         .catch(() => null);
     }
 
+    if (this.documentLinksService) {
+      await this.documentLinksService
+        .runAutoExactMatchingForDocument(doc.id, doc.companyId, userId)
+        .catch(() => null);
+    }
+
     const refreshedDoc = await this.findById(doc.id, companyId).catch(
       () => doc,
     );

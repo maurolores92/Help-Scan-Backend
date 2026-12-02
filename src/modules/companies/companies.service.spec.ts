@@ -13,6 +13,9 @@ import { AuditService } from '../audit/audit.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { PlansService } from '../plans/plans.service';
 import { TenantQuotasService } from '../plans/services/tenant-quotas.service';
+import { ClientsService } from '../clients/clients.service';
+import { SupplierRegistryService } from '../clients/services/supplier-registry.service';
+import { DocumentLinksService } from '../documents/services/document-links.service';
 import { purgeCompanyDiskFiles } from './helpers/company-cascade-delete.helper';
 
 describe('CompaniesService', () => {
@@ -506,5 +509,107 @@ describe('CompaniesService', () => {
     expect(res.emittedCount).toBe(1);
     expect(res.receivedCount).toBe(1);
     expect(auditServiceMock.log).toHaveBeenCalled();
+  });
+
+  it('al reclasificar documentos UNKNOWN a EMITTED / RECEIVED crea y vincula clientes, proveedores y ejecuta auto-match', async () => {
+    const clientsServiceMock = {
+      resolveOrCreateClientForDocument: jest.fn().mockResolvedValue({ id: 501 }),
+    };
+    const supplierRegistryMock = {
+      resolveSupplierIdForDocument: jest.fn().mockResolvedValue(601),
+    };
+    const documentLinksServiceMock = {
+      runAutoExactMatchingForDocument: jest
+        .fn()
+        .mockResolvedValue({ autoMatchedCount: 1, autoMatchedLinks: [] }),
+    };
+
+    const customModule: TestingModule = await Test.createTestingModule({
+      providers: [
+        CompaniesService,
+        { provide: getModelToken(Company), useValue: companyModelMock },
+        { provide: Sequelize, useValue: sequelizeMock },
+        { provide: AuditService, useValue: auditServiceMock },
+        { provide: NotificationsService, useValue: notificationsServiceMock },
+        { provide: PlansService, useValue: plansServiceMock },
+        { provide: TenantQuotasService, useValue: tenantQuotasServiceMock },
+        { provide: ClientsService, useValue: clientsServiceMock },
+        { provide: SupplierRegistryService, useValue: supplierRegistryMock },
+        { provide: DocumentLinksService, useValue: documentLinksServiceMock },
+      ],
+    }).compile();
+
+    const customService = customModule.get<CompaniesService>(CompaniesService);
+
+    const salesInvoice: any = {
+      id: 201,
+      originalName: 'FACT-CIAGESER.pdf',
+      documentType: 'factura',
+      issuerName: 'HELP COPIES S.R.L.',
+      issuerTaxId: '30-66621603-9',
+      recipientName: 'CIAGESER SA',
+      recipientTaxId: '30-70759266-0',
+      fiscalDirection: 'UNKNOWN',
+      fiscalDirectionManual: false,
+      clientId: null,
+      supplierId: null,
+      update: jest
+        .fn()
+        .mockImplementation(async (patch) => Object.assign(salesInvoice, patch)),
+    };
+    const purchaseInvoice: any = {
+      id: 202,
+      originalName: 'PROCOPIAS.pdf',
+      documentType: 'factura',
+      issuerName: 'PROCOPIAS S.R.L.',
+      issuerTaxId: '30-70802451-8',
+      recipientName: 'HELP COPIES SRL',
+      recipientTaxId: '30-66621603-9',
+      fiscalDirection: 'UNKNOWN',
+      fiscalDirectionManual: false,
+      clientId: null,
+      supplierId: null,
+      update: jest
+        .fn()
+        .mockImplementation(async (patch) =>
+          Object.assign(purchaseInvoice, patch),
+        ),
+    };
+
+    companyModelMock.findByPk.mockResolvedValueOnce({
+      id: 2,
+      name: 'MauroDev',
+      legalName: 'HELP COPIES S.R.L.',
+      tradeName: null,
+      taxId: '30-66621603-9',
+      taxCondition: 'Responsable Inscripto',
+      phone: null,
+      address: null,
+      email: null,
+    });
+    sequelizeMock.models = {
+      Document: {
+        findAll: jest.fn().mockResolvedValue([salesInvoice, purchaseInvoice]),
+      },
+    };
+
+    const res = await customService.reclassifyDocumentsForCompany(2, 9);
+
+    expect(salesInvoice.fiscalDirection).toBe('EMITTED');
+    expect(salesInvoice.clientId).toBe(501);
+    expect(purchaseInvoice.fiscalDirection).toBe('RECEIVED');
+    expect(purchaseInvoice.supplierId).toBe(601);
+    expect(res.linkedClientsCount).toBe(1);
+    expect(res.linkedSuppliersCount).toBe(1);
+    expect(res.autoLinkedDocumentsCount).toBe(2);
+    expect(
+      clientsServiceMock.resolveOrCreateClientForDocument,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      supplierRegistryMock.resolveSupplierIdForDocument,
+    ).toHaveBeenCalledTimes(1);
+    expect(
+      documentLinksServiceMock.runAutoExactMatchingForDocument,
+    ).toHaveBeenCalledTimes(2);
   });
 });

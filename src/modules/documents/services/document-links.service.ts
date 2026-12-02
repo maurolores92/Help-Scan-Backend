@@ -23,7 +23,9 @@ import {
 } from '../helpers/document-balance.helper';
 import {
   MatchableDocumentCandidate,
+  buildLinkedSummariesForDocument,
   evaluateCounterpartyCompatibility,
+  normalizeVoucherCode,
   resolveLinkDirectionAndType,
   scoreMatchCandidate,
 } from '../helpers/document-matching.helper';
@@ -39,9 +41,11 @@ const DOC_SUMMARY_ATTRIBUTES = [
   'id',
   'companyId',
   'clientId',
+  'supplierId',
   'originalName',
   'documentType',
   'documentLetter',
+  'fiscalDirection',
   'pointOfSale',
   'documentNumber',
   'referenceNumber',
@@ -54,9 +58,21 @@ const DOC_SUMMARY_ATTRIBUTES = [
   'recipientTaxId',
   'currency',
   'totalAmount',
+  'items',
   'status',
   'paymentStatus',
   'extractedData',
+];
+
+const COMPACT_LINK_DOC_ATTRIBUTES = [
+  'id',
+  'documentType',
+  'documentLetter',
+  'fiscalDirection',
+  'documentNumber',
+  'documentDate',
+  'originalName',
+  'totalAmount',
 ];
 
 @Injectable()
@@ -94,6 +110,7 @@ export class DocumentLinksService {
       id: plain.id,
       documentType: plain.documentType,
       documentLetter: plain.documentLetter,
+      fiscalDirection: plain.fiscalDirection || null,
       pointOfSale: plain.pointOfSale,
       documentNumber: plain.documentNumber,
       referenceNumber: plain.referenceNumber,
@@ -104,10 +121,16 @@ export class DocumentLinksService {
       recipientTaxId: plain.recipientTaxId,
       recipientName: plain.recipientName,
       clientId: plain.clientId,
+      supplierId: plain.supplierId ?? null,
       currency: plain.currency,
       totalAmount: plain.totalAmount,
       paymentStatus: plain.paymentStatus,
       status: plain.status,
+      items: Array.isArray(plain.items)
+        ? plain.items
+        : Array.isArray(plain.extractedData?.items)
+          ? plain.extractedData.items
+          : null,
       formData: plain.formRecord?.formData || null,
       extractedAttributes: plain.extractedData?.attributes || null,
     };
@@ -121,6 +144,7 @@ export class DocumentLinksService {
       originalName: plain.originalName,
       documentType: plain.documentType,
       documentLetter: plain.documentLetter,
+      fiscalDirection: plain.fiscalDirection || null,
       pointOfSale: plain.pointOfSale,
       documentNumber: plain.documentNumber,
       documentDate: plain.documentDate,
@@ -329,7 +353,10 @@ export class DocumentLinksService {
         companyId,
         [Op.or]: [{ sourceDocumentId: docIds }, { targetDocumentId: docIds }],
       },
-      include: [{ model: Document, as: 'sourceDocument', attributes: ['id', 'totalAmount'] }],
+      include: [
+        { model: Document, as: 'sourceDocument', attributes: COMPACT_LINK_DOC_ATTRIBUTES },
+        { model: Document, as: 'targetDocument', attributes: COMPACT_LINK_DOC_ATTRIBUTES },
+      ],
     });
 
     const linksByDocId = new Map<number, any[]>();
@@ -360,6 +387,7 @@ export class DocumentLinksService {
       return {
         ...plainDoc,
         linkedCount: docLinks.length,
+        linkedSummary: buildLinkedSummariesForDocument(doc.id, docLinks),
         balanceSummary: computeDocumentBalanceSummary({
           documentId: doc.id,
           documentType: doc.documentType,
@@ -626,15 +654,23 @@ export class DocumentLinksService {
     }
 
     // Si hay ambigüedad (dos o más documentos comparten el mismo número normalizado), no auto-vincular
+    const getAmbiguityKey = (s: any) => {
+      const norm = normalizeVoucherCode(
+        s.relatedDocument?.documentNumber,
+        s.relatedDocument?.pointOfSale,
+      );
+      return `${s.linkType}::${norm || s.relatedDocument?.documentNumber || s.targetDocumentId}`;
+    };
+
     const numberCountMap = new Map<string, number>();
     for (const s of exactCandidates) {
-      const key = `${s.linkType}::${s.relatedDocument?.documentNumber || s.targetDocumentId}`;
+      const key = getAmbiguityKey(s);
       numberCountMap.set(key, (numberCountMap.get(key) || 0) + 1);
     }
 
     const created: DocumentLink[] = [];
     for (const item of exactCandidates) {
-      const key = `${item.linkType}::${item.relatedDocument?.documentNumber || item.targetDocumentId}`;
+      const key = getAmbiguityKey(item);
       if ((numberCountMap.get(key) || 0) > 1) continue;
 
       const relDoc = item.relatedDocument;

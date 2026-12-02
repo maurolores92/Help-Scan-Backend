@@ -11,6 +11,8 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { PlansModule } from '../plans/plans.module';
 import { UsersModule } from '../users/users.module';
 import { FtpDevicesModule } from '../ftp-devices/ftp-devices.module';
+import { ClientsModule } from '../clients/clients.module';
+import { DocumentsModule } from '../documents/documents.module';
 
 @Module({
   imports: [
@@ -20,6 +22,8 @@ import { FtpDevicesModule } from '../ftp-devices/ftp-devices.module';
     PlansModule,
     UsersModule,
     FtpDevicesModule,
+    ClientsModule,
+    DocumentsModule,
   ],
   controllers: [CompanyErpSettingsController, CompaniesController],
   providers: [CompaniesService, CompanyTrialService, CompanyErpSettingsService],

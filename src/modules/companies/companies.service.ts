@@ -15,9 +15,12 @@ import { UpdateMyCompanyProfileDto } from './dto/update-my-company-profile.dto';
 import { QueryCompanyDto } from './dto/query-company.dto';
 import {
   classifyDocumentFiscalDirection,
-  isPurchaseOrderDocument,
+  resolveClientPartyForDocument,
 } from '../documents/helpers/document-direction.helper';
 import { DocumentFiscalDirection } from '../documents/document.model';
+import { DocumentLinksService } from '../documents/services/document-links.service';
+import { ClientsService } from '../clients/clients.service';
+import { SupplierRegistryService } from '../clients/services/supplier-registry.service';
 import { Users, UserStatus } from '../users/users.model';
 import { Role } from '../role/role.model';
 import { AuditService } from '../audit/audit.service';
@@ -56,6 +59,9 @@ export class CompaniesService {
     private readonly plansService: PlansService,
     private readonly tenantQuotasService: TenantQuotasService,
     @Optional() private readonly ftpDevicesService?: FtpDevicesService,
+    @Optional() private readonly clientsService?: ClientsService,
+    @Optional() private readonly supplierRegistry?: SupplierRegistryService,
+    @Optional() private readonly documentLinksService?: DocumentLinksService,
   ) {}
 
   async create(dto: CreateCompanyDto, actorUserId?: number): Promise<any> {
@@ -665,6 +671,9 @@ export class CompaniesService {
     emittedCount: number;
     receivedCount: number;
     unknownCount: number;
+    linkedClientsCount: number;
+    linkedSuppliersCount: number;
+    autoLinkedDocumentsCount: number;
     deactivatedSelfClientsCount: number;
   }> {
     const company = await this.companyModel.findByPk(companyId, {
@@ -693,6 +702,9 @@ export class CompaniesService {
         emittedCount: 0,
         receivedCount: 0,
         unknownCount: 0,
+        linkedClientsCount: 0,
+        linkedSuppliersCount: 0,
+        autoLinkedDocumentsCount: 0,
         deactivatedSelfClientsCount: 0,
       };
     }
@@ -701,6 +713,7 @@ export class CompaniesService {
       where: { companyId },
       attributes: [
         'id',
+        'originalName',
         'documentType',
         'issuerName',
         'issuerTaxId',
@@ -709,57 +722,18 @@ export class CompaniesService {
         'recipientPhone',
         'recipientEmail',
         'deliveryAddress',
+        'responsiblePerson',
+        'taxCondition',
+        'paymentTerms',
         'extractedData',
         'rawText',
         'fiscalDirection',
         'fiscalDirectionManual',
         'clientId',
         'supplierId',
+        'userId',
       ],
     });
-
-    let updatedCount = 0;
-    let emittedCount = 0;
-    let receivedCount = 0;
-    let unknownCount = 0;
-
-    for (const doc of docs) {
-      let effectiveDirection: DocumentFiscalDirection =
-        doc.fiscalDirection || DocumentFiscalDirection.UNKNOWN;
-
-      if (!doc.fiscalDirectionManual) {
-        effectiveDirection = classifyDocumentFiscalDirection(company, doc);
-        const isPo = isPurchaseOrderDocument(doc.documentType);
-        // Objeto plano explícito: `doc` es una instancia de Sequelize (el spread no copia sus campos)
-        const reclassified = {
-          id: doc.id,
-          documentType: doc.documentType,
-          fiscalDirection: effectiveDirection,
-        };
-        const shouldClearClient =
-          doc.clientId !== null && !isCustomerSideDocument(reclassified);
-        const shouldClearSupplier =
-          doc.supplierId != null && !isSupplierSideDocument(reclassified);
-        if (
-          effectiveDirection !== doc.fiscalDirection ||
-          shouldClearClient ||
-          shouldClearSupplier
-        ) {
-          await doc.update({
-            fiscalDirection: effectiveDirection,
-            ...(shouldClearClient ? { clientId: null } : {}),
-            ...(shouldClearSupplier ? { supplierId: null } : {}),
-          });
-          updatedCount++;
-        }
-      }
-
-      if (effectiveDirection === DocumentFiscalDirection.EMITTED)
-        emittedCount++;
-      else if (effectiveDirection === DocumentFiscalDirection.RECEIVED)
-        receivedCount++;
-      else unknownCount++;
-    }
 
     const deactivatedSelfClientsCount = await deactivateClientsMatchingCompany(
       this.sequelize,
@@ -768,12 +742,165 @@ export class CompaniesService {
       actorUserId,
     );
 
+    let updatedCount = 0;
+    let emittedCount = 0;
+    let receivedCount = 0;
+    let unknownCount = 0;
+    let linkedClientsCount = 0;
+    let linkedSuppliersCount = 0;
+    const classifiedDocIds: number[] = [];
+
+    for (const doc of docs) {
+      let effectiveDirection: DocumentFiscalDirection =
+        doc.fiscalDirection || DocumentFiscalDirection.UNKNOWN;
+
+      if (!doc.fiscalDirectionManual) {
+        effectiveDirection = classifyDocumentFiscalDirection(company, doc);
+      }
+
+      // Objeto plano explícito: `doc` es una instancia de Sequelize (el spread no copia sus campos)
+      const reclassified = {
+        id: doc.id,
+        documentType: doc.documentType,
+        fiscalDirection: effectiveDirection,
+      };
+      const shouldClearClient =
+        doc.clientId != null && !isCustomerSideDocument(reclassified);
+      const shouldClearSupplier =
+        doc.supplierId != null && !isSupplierSideDocument(reclassified);
+
+      let nextClientId: number | null | undefined = shouldClearClient
+        ? null
+        : undefined;
+      let nextSupplierId: number | null | undefined = shouldClearSupplier
+        ? null
+        : undefined;
+
+      // Crear o vincular cliente faltante para documentos clasificados del lado Ventas (o OC recibida)
+      if (
+        this.clientsService &&
+        isCustomerSideDocument(reclassified) &&
+        !doc.clientId
+      ) {
+        const clientResolution = resolveClientPartyForDocument({
+          documentType: doc.documentType,
+          fiscalDirection: effectiveDirection,
+          issuerName: doc.issuerName,
+          issuerTaxId: doc.issuerTaxId,
+          recipientName: doc.recipientName,
+          recipientTaxId: doc.recipientTaxId,
+          recipientEmail: doc.recipientEmail,
+          recipientPhone: doc.recipientPhone,
+          deliveryAddress: doc.deliveryAddress,
+          responsiblePerson: doc.responsiblePerson,
+          taxCondition: doc.taxCondition,
+          paymentTerms: doc.paymentTerms,
+          extractedData: doc.extractedData,
+        });
+
+        if (clientResolution.shouldLinkClient && clientResolution.party) {
+          const matchedClient = await this.clientsService
+            .resolveOrCreateClientForDocument(companyId, {
+              ...clientResolution.party,
+              rawText: doc.rawText,
+              extractedData: doc.extractedData,
+              sourceDocumentName: doc.originalName,
+              actorUserId: actorUserId ?? doc.userId ?? null,
+              fiscalDirection: effectiveDirection,
+              allowPurchaseOrderClient:
+                clientResolution.allowPurchaseOrderClient,
+              companyProfile: company,
+            })
+            .catch(() => null);
+          if (matchedClient?.id) {
+            nextClientId = matchedClient.id;
+            linkedClientsCount++;
+          }
+        }
+      }
+
+      // Crear o vincular proveedor faltante para documentos clasificados del lado Compras (o OC emitida)
+      if (
+        this.supplierRegistry &&
+        isSupplierSideDocument(reclassified) &&
+        !doc.supplierId
+      ) {
+        const resolvedSupplierId = await this.supplierRegistry
+          .resolveSupplierIdForDocument(
+            companyId,
+            {
+              documentType: doc.documentType,
+              fiscalDirection: effectiveDirection,
+              issuerName: doc.issuerName,
+              issuerTaxId: doc.issuerTaxId,
+              recipientName: doc.recipientName,
+              recipientTaxId: doc.recipientTaxId,
+              recipientEmail: doc.recipientEmail,
+              recipientPhone: doc.recipientPhone,
+              deliveryAddress: doc.deliveryAddress,
+              taxCondition: doc.taxCondition,
+              extractedData: doc.extractedData,
+            },
+            {
+              companyProfile: company,
+              actorUserId: actorUserId ?? doc.userId ?? null,
+              sourceDocumentName: doc.originalName,
+            },
+          )
+          .catch(() => null);
+        if (resolvedSupplierId) {
+          nextSupplierId = resolvedSupplierId;
+          linkedSuppliersCount++;
+        }
+      }
+
+      const directionChanged =
+        !doc.fiscalDirectionManual && effectiveDirection !== doc.fiscalDirection;
+      const clientChanged = nextClientId !== undefined;
+      const supplierChanged = nextSupplierId !== undefined;
+
+      if (directionChanged || clientChanged || supplierChanged) {
+        await doc.update({
+          ...(directionChanged ? { fiscalDirection: effectiveDirection } : {}),
+          ...(clientChanged ? { clientId: nextClientId } : {}),
+          ...(supplierChanged ? { supplierId: nextSupplierId } : {}),
+        });
+        updatedCount++;
+      }
+
+      if (effectiveDirection === DocumentFiscalDirection.EMITTED) {
+        emittedCount++;
+        classifiedDocIds.push(doc.id);
+      } else if (effectiveDirection === DocumentFiscalDirection.RECEIVED) {
+        receivedCount++;
+        classifiedDocIds.push(doc.id);
+      } else {
+        unknownCount++;
+      }
+    }
+
+    // Re-ejecutar auto-asociación determinística (ej. OC <-> Facturas) una vez clasificados y vinculados
+    let autoLinkedDocumentsCount = 0;
+    if (this.documentLinksService && classifiedDocIds.length > 0) {
+      for (const docId of classifiedDocIds) {
+        const matchRes = await this.documentLinksService
+          .runAutoExactMatchingForDocument(docId, companyId, actorUserId)
+          .catch(() => null);
+        if (matchRes?.autoMatchedCount) {
+          autoLinkedDocumentsCount += matchRes.autoMatchedCount;
+        }
+      }
+    }
+
     return {
       scannedCount: docs.length,
       updatedCount,
       emittedCount,
       receivedCount,
       unknownCount,
+      linkedClientsCount,
+      linkedSuppliersCount,
+      autoLinkedDocumentsCount,
       deactivatedSelfClientsCount,
     };
   }

@@ -6,6 +6,7 @@ export interface MatchableDocumentCandidate {
   id: number;
   documentType?: string | null;
   documentLetter?: string | null;
+  fiscalDirection?: string | null;
   pointOfSale?: string | null;
   documentNumber?: string | null;
   referenceNumber?: string | null;
@@ -16,12 +17,31 @@ export interface MatchableDocumentCandidate {
   recipientTaxId?: string | null;
   recipientName?: string | null;
   clientId?: number | null;
+  supplierId?: number | null;
   currency?: string | null;
   totalAmount?: number | string | null;
   paymentStatus?: string | null;
   status?: string | null;
+  items?: Array<Record<string, any>> | null;
   formData?: Record<string, any> | null;
   extractedAttributes?: Record<string, any> | null;
+}
+
+export interface CompactLinkedDocSummary {
+  id: number;
+  linkType: DocumentLinkType | string;
+  matchSource: string;
+  direction: 'outgoing' | 'incoming';
+  relatedDocument: {
+    id: number;
+    documentType?: string | null;
+    normalizedDocumentType: string;
+    documentLetter?: string | null;
+    documentNumber?: string | null;
+    documentDate?: string | null;
+    originalName: string;
+    fiscalDirection?: string | null;
+  } | null;
 }
 
 export interface ExtractedVoucherReference {
@@ -38,6 +58,51 @@ export interface ScoredMatchCandidate {
   isExactNumberMatch: boolean;
   reasons: string[];
   suggestedAppliedAmount: number | null;
+}
+
+/**
+ * Construye el resumen liviano de documentos vinculados (sin montos) para mostrar
+ * chips/asociaciones en listados principales y fichas de cliente/proveedor.
+ */
+export function buildLinkedSummariesForDocument(
+  documentId: number,
+  links: Array<{
+    id: number;
+    sourceDocumentId: number;
+    targetDocumentId: number;
+    linkType: DocumentLinkType | string;
+    matchSource: string;
+    sourceDocument?: any;
+    targetDocument?: any;
+  }>,
+): CompactLinkedDocSummary[] {
+  return (links || []).map((lnk) => {
+    const isOutgoing = Number(lnk.sourceDocumentId) === Number(documentId);
+    const rawRel = isOutgoing ? lnk.targetDocument : lnk.sourceDocument;
+    const rel =
+      rawRel && typeof rawRel.toJSON === 'function' ? rawRel.toJSON() : rawRel;
+
+    return {
+      id: lnk.id,
+      linkType: lnk.linkType,
+      matchSource: lnk.matchSource,
+      direction: isOutgoing ? 'outgoing' : 'incoming',
+      relatedDocument: rel
+        ? {
+            id: rel.id,
+            documentType: rel.documentType || null,
+            normalizedDocumentType: normalizeDocumentTypeBucket(
+              rel.documentType,
+            ),
+            documentLetter: rel.documentLetter || null,
+            documentNumber: rel.documentNumber || null,
+            documentDate: rel.documentDate || null,
+            originalName: rel.originalName || '',
+            fiscalDirection: rel.fiscalDirection || null,
+          }
+        : null,
+    };
+  });
 }
 
 const PAYMENT_SOURCE_BUCKETS = new Set([
@@ -233,6 +298,9 @@ export function evaluateCounterpartyCompatibility(
   const sameClientId = Boolean(
     a.clientId && b.clientId && Number(a.clientId) === Number(b.clientId),
   );
+  const sameSupplierId = Boolean(
+    a.supplierId && b.supplierId && Number(a.supplierId) === Number(b.supplierId),
+  );
 
   const aIssuer = normalizeTaxIdDigits(a.issuerTaxId);
   const aRecipient = normalizeTaxIdDigits(a.recipientTaxId);
@@ -249,15 +317,16 @@ export function evaluateCounterpartyCompatibility(
   );
   const sameTaxPair = sameDirectionTax || crossedTax;
 
-  // En compras/ventas puede cruzarse emisor<->receptor (ej. Orden de Pago emitida por nosotros hacia el proveedor que emitió la Factura)
-  if (sameClientId || sameTaxPair) {
+  // En compras/ventas puede cruzarse emisor<->receptor (ej. OC recibida <-> Factura emitida, u OC emitida <-> Factura recibida)
+  if (sameClientId || sameSupplierId || sameTaxPair) {
     return {
       compatible: true,
-      sameClientId,
+      sameClientId: sameClientId || sameSupplierId,
       sameTaxPair,
-      reason: sameClientId
-        ? 'Mismo cliente/proveedor vinculado'
-        : 'Coincidencia de CUIT entre partes',
+      reason:
+        sameClientId || sameSupplierId
+          ? 'Mismo cliente/proveedor vinculado'
+          : 'Coincidencia de CUIT entre partes',
     };
   }
 
@@ -280,6 +349,85 @@ export function evaluateCounterpartyCompatibility(
 }
 
 /**
+ * Valida coherencia de circuito Ventas/Compras para OC <-> Factura/Remito:
+ * - Ventas: OC Recibida (RECEIVED) <-> Factura Emitida (EMITTED)
+ * - Compras: OC Emitida (EMITTED) <-> Factura Recibida (RECEIVED)
+ * Si alguno está en UNKNOWN o sin definir, no bloquea.
+ */
+export function evaluateOrderCircuitCompatibility(
+  a: MatchableDocumentCandidate,
+  b: MatchableDocumentCandidate,
+  linkType: DocumentLinkType,
+): boolean {
+  if (linkType !== DocumentLinkType.ORDER_FULFILLMENT) return true;
+  const dirA = String(a.fiscalDirection || '').toUpperCase();
+  const dirB = String(b.fiscalDirection || '').toUpperCase();
+  const knownA = dirA === 'EMITTED' || dirA === 'RECEIVED';
+  const knownB = dirB === 'EMITTED' || dirB === 'RECEIVED';
+  if (!knownA || !knownB) return true;
+  return dirA !== dirB;
+}
+
+/**
+ * Calcula similitud de artículos/ítems entre dos documentos (por código o palabras clave).
+ */
+function computeItemOverlapSignal(
+  sourceItems?: Array<Record<string, any>> | null,
+  candidateItems?: Array<Record<string, any>> | null,
+): { matchedCount: number; bonus: number } {
+  if (
+    !Array.isArray(sourceItems) ||
+    !Array.isArray(candidateItems) ||
+    sourceItems.length === 0 ||
+    candidateItems.length === 0
+  ) {
+    return { matchedCount: 0, bonus: 0 };
+  }
+
+  const extractTokens = (items: Array<Record<string, any>>) => {
+    const codes = new Set<string>();
+    const words = new Set<string>();
+    for (const item of items) {
+      if (!item || typeof item !== 'object') continue;
+      const code = String(item.codigo || item.code || '')
+        .trim()
+        .toLowerCase();
+      if (code.length >= 2) codes.add(code);
+      const name = String(
+        item.nombre || item.descripcion || item.description || '',
+      )
+        .toLowerCase()
+        .replace(/[^a-z0-9áéíóúñ\s]/gi, ' ');
+      for (const w of name.split(/\s+/)) {
+        if (w.length >= 4) words.add(w);
+      }
+    }
+    return { codes, words };
+  };
+
+  const src = extractTokens(sourceItems);
+  const cand = extractTokens(candidateItems);
+
+  let matchedCodes = 0;
+  for (const c of src.codes) {
+    if (cand.codes.has(c)) matchedCodes++;
+  }
+  let matchedWords = 0;
+  for (const w of src.words) {
+    if (cand.words.has(w)) matchedWords++;
+  }
+
+  const matchedCount = matchedCodes + matchedWords;
+  if (matchedCodes >= 1) {
+    return { matchedCount, bonus: Math.min(25, 15 + matchedCodes * 5) };
+  }
+  if (matchedWords >= 2) {
+    return { matchedCount, bonus: Math.min(20, matchedWords * 6) };
+  }
+  return { matchedCount: 0, bonus: 0 };
+}
+
+/**
  * Extrae referencias a otros comprobantes declaradas en un documento (appliedVouchers,
  * associatedVoucher, referenceNumber, purchaseOrderNumber).
  */
@@ -289,7 +437,7 @@ export function extractVoucherReferencesFromDocument(
   const refs: ExtractedVoucherReference[] = [];
   const seen = new Set<string>();
 
-  const pushRef = (
+  const pushSingleRef = (
     voucherNumber?: string | null,
     voucherType?: string | null,
     amount?: number | null,
@@ -312,6 +460,22 @@ export function extractVoucherReferencesFromDocument(
           ? Number(amount)
           : null,
     });
+  };
+
+  const pushRef = (
+    voucherNumber?: string | null,
+    voucherType?: string | null,
+    amount?: number | null,
+  ) => {
+    const raw = String(voucherNumber || '').trim();
+    if (!raw) return;
+    if (/[,;\n]/.test(raw) && amount === null) {
+      for (const part of raw.split(/[,;\n]+/)) {
+        pushSingleRef(part, voucherType, null);
+      }
+      return;
+    }
+    pushSingleRef(raw, voucherType, amount);
   };
 
   const formData = doc.formData || {};
@@ -340,6 +504,12 @@ export function extractVoucherReferencesFromDocument(
   pushRef(formData.associatedVoucher || attrs.comprobante_asociado, null, null);
   pushRef(doc.referenceNumber, null, null);
   pushRef(doc.purchaseOrderNumber, 'orden_compra', null);
+  pushRef(formData.purchaseOrderNumber, 'orden_compra', null);
+  pushRef(
+    attrs.orden_compra || attrs.orden_de_compra || attrs.purchaseOrderNumber,
+    'orden_compra',
+    null,
+  );
 
   return refs;
 }
@@ -361,6 +531,10 @@ export function scoreMatchCandidate(
     sourceDoc.documentType,
     candidate.documentType,
   );
+  if (!evaluateOrderCircuitCompatibility(sourceDoc, candidate, linkType)) {
+    return null;
+  }
+
   // Evitar sugerir pares entre dos facturas comunes o dos recibos sin motivo
   if (linkType === DocumentLinkType.GENERAL_RELATED) {
     const aBucket = normalizeDocumentTypeBucket(sourceDoc.documentType);
@@ -422,9 +596,19 @@ export function scoreMatchCandidate(
         }
         break;
       }
+      if (m === 'suffix') {
+        score += 40;
+        reasons.push(
+          `El comprobante cita referencia parcial (${ref.voucherNumber})`,
+        );
+        if (ref.appliedAmount && ref.appliedAmount > 0) {
+          suggestedAppliedAmount = ref.appliedAmount;
+        }
+      }
     }
   }
 
+  const isOrderFulfillment = linkType === DocumentLinkType.ORDER_FULFILLMENT;
   const srcAmount = Number(sourceDoc.totalAmount || 0);
   const targetRemaining =
     candidateRemainingBalance !== null &&
@@ -432,7 +616,7 @@ export function scoreMatchCandidate(
       ? Number(candidateRemainingBalance)
       : Number(candidate.totalAmount || 0);
 
-  if (srcAmount > 0 && targetRemaining > 0) {
+  if (!isOrderFulfillment && srcAmount > 0 && targetRemaining > 0) {
     const diff = Math.abs(srcAmount - targetRemaining);
     if (diff <= 1) {
       score += 30;
@@ -446,13 +630,36 @@ export function scoreMatchCandidate(
     }
   }
 
+  if (isOrderFulfillment) {
+    const itemOverlap = computeItemOverlapSignal(
+      sourceDoc.items,
+      candidate.items,
+    );
+    if (itemOverlap.bonus > 0) {
+      score += itemOverlap.bonus;
+      reasons.push('Artículos / ítems coincidentes');
+    }
+  }
+
   if (sourceDoc.documentDate && candidate.documentDate) {
     const t1 = Date.parse(sourceDoc.documentDate);
     const t2 = Date.parse(candidate.documentDate);
     if (Number.isFinite(t1) && Number.isFinite(t2)) {
-      const daysDiff = Math.abs(t1 - t2) / (1000 * 60 * 60 * 24);
-      if (daysDiff <= 45) {
-        score += 10;
+      if (isOrderFulfillment) {
+        // La Factura/Remito suele emitirse igual o después que la Orden de Compra
+        const billingTs = swapDirection ? t2 : t1;
+        const orderTs = swapDirection ? t1 : t2;
+        const deltaDays = (billingTs - orderTs) / (1000 * 60 * 60 * 24);
+        if (deltaDays >= -1 && deltaDays <= 90) {
+          score += 10;
+        } else if (deltaDays < -7) {
+          score -= 15;
+        }
+      } else {
+        const daysDiff = Math.abs(t1 - t2) / (1000 * 60 * 60 * 24);
+        if (daysDiff <= 45) {
+          score += 10;
+        }
       }
     }
   }

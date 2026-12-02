@@ -31,6 +31,7 @@ import { TenantQuotasService } from '../../plans/services/tenant-quotas.service'
 import { NotificationsService } from '../../notifications/notifications.service';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/audit.model';
+import { DocumentLinksService } from './document-links.service';
 import { resolveSafeStorageFilePath } from '../../../common/utils/storage-path.util';
 
 interface QueuedDocumentJob {
@@ -84,6 +85,7 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
     @Optional() private readonly clientsService?: ClientsService,
     @Optional() private readonly documentFormsService?: DocumentFormsService,
     @Optional() private readonly supplierRegistry?: SupplierRegistryService,
+    @Optional() private readonly documentLinksService?: DocumentLinksService,
   ) {}
 
   async onApplicationBootstrap(): Promise<void> {
@@ -559,6 +561,16 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
         },
       });
       this.emitCompanyDocumentUpdate(doc, nextStatus, 'processed');
+
+      if (this.documentLinksService) {
+        await this.documentLinksService
+          .runAutoExactMatchingForDocument(
+            doc.id,
+            doc.companyId,
+            actorUserId ?? doc.userId ?? undefined,
+          )
+          .catch(() => null);
+      }
 
       for (const hook of this.postProcessHooks) {
         try {

@@ -24,6 +24,7 @@ import {
   computeDocumentBalanceSummary,
   computeSourceImputationSummary,
 } from '../documents/helpers/document-balance.helper';
+import { buildLinkedSummariesForDocument } from '../documents/helpers/document-matching.helper';
 import { computeClientAccountStatement } from './helpers/client-account-statement.helper';
 import { selectDocumentsToLink } from './helpers/counterparty-document-linking.helper';
 import { AuditService } from '../audit/audit.service';
@@ -400,7 +401,30 @@ export class ClientsService {
           {
             model: Document,
             as: 'sourceDocument',
-            attributes: ['id', 'totalAmount'],
+            attributes: [
+              'id',
+              'documentType',
+              'documentLetter',
+              'fiscalDirection',
+              'documentNumber',
+              'documentDate',
+              'originalName',
+              'totalAmount',
+            ],
+          },
+          {
+            model: Document,
+            as: 'targetDocument',
+            attributes: [
+              'id',
+              'documentType',
+              'documentLetter',
+              'fiscalDirection',
+              'documentNumber',
+              'documentDate',
+              'originalName',
+              'totalAmount',
+            ],
           },
         ],
       });
@@ -450,6 +474,7 @@ export class ClientsService {
           clientRole,
           normalizedType,
           linkedCount: docLinks.length,
+          linkedSummary: buildLinkedSummariesForDocument(doc.id, docLinks),
           balanceSummary,
           imputationSummary,
         };
@@ -534,6 +559,7 @@ export class ClientsService {
           clientRole,
           normalizedType,
           linkedCount,
+          linkedSummary,
           balanceSummary,
           imputationSummary,
         }) => ({
@@ -541,6 +567,7 @@ export class ClientsService {
           clientRole,
           normalizedDocumentType: normalizedType,
           linkedCount,
+          linkedSummary,
           balanceSummary,
           imputationSummary,
         }),

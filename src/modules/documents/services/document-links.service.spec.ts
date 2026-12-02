@@ -169,4 +169,88 @@ describe('DocumentLinksService', () => {
     expect(autoRes.autoMatchedCount).toBe(0);
     expect(mockDocumentLinkModel.create).not.toHaveBeenCalled();
   });
+
+  it('auto-vincula múltiples Facturas que referencian una misma Orden de Compra (1 OC -> N Facturas)', async () => {
+    const ocDoc: any = {
+      id: 70,
+      companyId: 1,
+      clientId: 9,
+      documentType: 'orden_compra',
+      fiscalDirection: 'RECEIVED',
+      documentNumber: 'OC-2026-0045',
+      currency: 'ARS',
+      status: DocumentStatus.PENDING_APPROVAL,
+      toJSON() {
+        return this;
+      },
+    };
+    const inv1: any = {
+      id: 71,
+      companyId: 1,
+      clientId: 9,
+      documentType: 'factura',
+      fiscalDirection: 'EMITTED',
+      documentNumber: '0004-00001001',
+      purchaseOrderNumber: 'OC-2026-0045',
+      currency: 'ARS',
+      paymentStatus: DocumentPaymentStatus.PENDING,
+      toJSON() {
+        return this;
+      },
+    };
+    const inv2: any = {
+      id: 72,
+      companyId: 1,
+      clientId: 9,
+      documentType: 'factura',
+      fiscalDirection: 'EMITTED',
+      documentNumber: '0004-00001002',
+      purchaseOrderNumber: 'OC-2026-0045',
+      currency: 'ARS',
+      paymentStatus: DocumentPaymentStatus.PENDING,
+      toJSON() {
+        return this;
+      },
+    };
+
+    mockDocumentModel.findOne.mockImplementation(({ where }: any) => {
+      if (where?.id === 70) return Promise.resolve(ocDoc);
+      if (where?.id === 71) return Promise.resolve(inv1);
+      if (where?.id === 72) return Promise.resolve(inv2);
+      return Promise.resolve(null);
+    });
+    mockDocumentLinkModel.findAll.mockResolvedValue([]);
+    mockDocumentLinkModel.findOne.mockResolvedValue(null);
+    mockDocumentModel.findAll.mockResolvedValue([inv1, inv2]);
+    mockDocumentLinkModel.create.mockImplementation((payload: any) =>
+      Promise.resolve({
+        id: payload.sourceDocumentId + 900,
+        ...payload,
+        update: jest.fn().mockResolvedValue(undefined),
+      }),
+    );
+
+    const autoRes = await service.runAutoExactMatchingForDocument(70, 1, 5);
+
+    expect(autoRes.autoMatchedCount).toBe(2);
+    expect(mockDocumentLinkModel.create).toHaveBeenCalledTimes(2);
+    expect(mockDocumentLinkModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceDocumentId: 71,
+        targetDocumentId: 70,
+        linkType: DocumentLinkType.ORDER_FULFILLMENT,
+        appliedAmount: null,
+        matchSource: DocumentLinkMatchSource.AUTO_EXACT,
+      }),
+    );
+    expect(mockDocumentLinkModel.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        sourceDocumentId: 72,
+        targetDocumentId: 70,
+        linkType: DocumentLinkType.ORDER_FULFILLMENT,
+        appliedAmount: null,
+        matchSource: DocumentLinkMatchSource.AUTO_EXACT,
+      }),
+    );
+  });
 });
