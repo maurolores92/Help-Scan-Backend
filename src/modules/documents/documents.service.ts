@@ -979,7 +979,10 @@ export class DocumentsService {
       attributes: { exclude: ['rawText'] },
       order: [['createdAt', 'DESC']],
       include: [
-        { model: Company, attributes: ['id', 'name', 'slug'] },
+        {
+          model: Company,
+          attributes: ['id', 'name', 'slug', 'legalName', 'tradeName', 'taxId'],
+        },
         {
           model: Client,
           as: 'client',
@@ -1041,7 +1044,10 @@ export class DocumentsService {
     const scopedCompanyId = this.assertValidCompanyScope(companyId);
     const doc = await this.documentModel.findByPk(id, {
       include: [
-        { model: Company, attributes: ['id', 'name', 'slug'] },
+        {
+          model: Company,
+          attributes: ['id', 'name', 'slug', 'legalName', 'tradeName', 'taxId'],
+        },
         {
           model: Client,
           as: 'client',

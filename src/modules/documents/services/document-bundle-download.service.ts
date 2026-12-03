@@ -13,6 +13,7 @@ import { Op } from 'sequelize';
 import { Document } from '../document.model';
 import { DocumentLink } from '../models/document-link.model';
 import { Client } from '../../clients/client.model';
+import { Company } from '../../companies/company.model';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/audit.model';
 import { computePurchaseCircuits } from '../helpers/purchase-circuit.helper';
@@ -104,6 +105,11 @@ export class DocumentBundleDownloadService {
       where: { id: documentId, companyId: scopedCompanyId },
       include: [
         {
+          model: Company,
+          attributes: ['id', 'name', 'legalName', 'tradeName', 'taxId'],
+          required: false,
+        },
+        {
           model: Client,
           as: 'client',
           attributes: ['id', 'name', 'tradeName'],
@@ -168,6 +174,11 @@ export class DocumentBundleDownloadService {
               id: { [Op.in]: componentIds },
             },
             include: [
+              {
+                model: Company,
+                attributes: ['id', 'name', 'legalName', 'tradeName', 'taxId'],
+                required: false,
+              },
               {
                 model: Client,
                 as: 'client',

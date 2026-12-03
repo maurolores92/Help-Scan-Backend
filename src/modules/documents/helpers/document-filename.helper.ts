@@ -1,4 +1,8 @@
 import { normalizeDocumentTypeBucket } from '../../clients/helpers/client-document-matching.helper';
+import {
+  CompanyFiscalIdentity,
+  doesPartyMatchCompany,
+} from './document-direction.helper';
 
 export interface AdministrativeFilenameDocumentInput {
   id?: number | null;
@@ -11,7 +15,10 @@ export interface AdministrativeFilenameDocumentInput {
   documentDate?: string | null;
   createdAt?: string | Date | null;
   issuerName?: string | null;
+  issuerTaxId?: string | null;
   recipientName?: string | null;
+  recipientTaxId?: string | null;
+  company?: CompanyFiscalIdentity | null;
   client?: { name?: string | null; tradeName?: string | null } | null;
   supplier?: { name?: string | null; tradeName?: string | null } | null;
 }
@@ -65,23 +72,55 @@ export function resolveCounterpartyNameForFilename(
 
   const supplierName = doc.supplier?.name || doc.supplier?.tradeName || null;
   const clientName = doc.client?.name || doc.client?.tradeName || null;
-  const issuer = doc.issuerName?.trim() || null;
-  const recipient = doc.recipientName?.trim() || null;
+  const rawIssuer = doc.issuerName?.trim() || null;
+  const rawRecipient = doc.recipientName?.trim() || null;
+
+  const isOwnIssuer =
+    Boolean(doc.company) &&
+    Boolean(rawIssuer || doc.issuerTaxId) &&
+    doesPartyMatchCompany(doc.company, {
+      name: rawIssuer,
+      taxId: doc.issuerTaxId,
+    });
+  const isOwnRecipient =
+    Boolean(doc.company) &&
+    Boolean(rawRecipient || doc.recipientTaxId) &&
+    doesPartyMatchCompany(doc.company, {
+      name: rawRecipient,
+      taxId: doc.recipientTaxId,
+    });
+
+  const externalIssuer = isOwnIssuer ? null : rawIssuer;
+  const externalRecipient = isOwnRecipient ? null : rawRecipient;
 
   let raw: string | null = null;
 
   if (direction === 'RECEIVED') {
     raw =
       supplierName ||
-      (bucket === 'orden_compra' ? recipient || issuer : issuer || recipient) ||
-      clientName;
+      (bucket === 'orden_compra'
+        ? externalRecipient || externalIssuer
+        : externalIssuer || externalRecipient) ||
+      clientName ||
+      rawIssuer ||
+      rawRecipient;
   } else if (direction === 'EMITTED') {
     raw =
       clientName ||
-      (bucket === 'orden_compra' ? issuer || recipient : recipient || issuer) ||
-      supplierName;
+      (bucket === 'orden_compra'
+        ? externalIssuer || externalRecipient
+        : externalRecipient || externalIssuer) ||
+      supplierName ||
+      rawRecipient ||
+      rawIssuer;
   } else {
-    raw = supplierName || clientName || issuer || recipient;
+    raw =
+      supplierName ||
+      clientName ||
+      externalIssuer ||
+      externalRecipient ||
+      rawIssuer ||
+      rawRecipient;
   }
 
   return sanitizeFilenameToken(raw, 36) || 'SIN-CONTRAPARTE';

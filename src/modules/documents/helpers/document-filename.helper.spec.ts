@@ -23,6 +23,26 @@ describe('document-filename.helper', () => {
     expect(name).toBe('PROCOPIAS-SRL_FAC-A_00003-00044924_2026-12-02.pdf');
   });
 
+  it('never picks the tenant own company name on a received customer Purchase Order', () => {
+    const name = buildAdministrativeDocumentFilename({
+      id: 99,
+      documentType: 'orden_compra',
+      fiscalDirection: 'RECEIVED',
+      documentNumber: '90388-0002-105502',
+      documentDate: '2026-09-01',
+      issuerName: 'COARCO S.A.',
+      recipientName: 'HELP COPIES S.R.L.',
+      company: {
+        id: 1,
+        name: 'Help Copies S.R.L.',
+        legalName: 'HELP COPIES S.R.L.',
+        taxId: '30-70987654-3',
+      },
+    });
+
+    expect(name).toBe('COARCO-SA_OC_90388-0002-105502_2026-09-01.pdf');
+  });
+
   it('picks supplier/recipient as counterparty for emitted Purchase Order in purchases circuit', () => {
     const counterparty = resolveCounterpartyNameForFilename({
       documentType: 'orden_compra',
