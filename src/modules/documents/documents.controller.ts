@@ -21,7 +21,9 @@ import { FileInterceptor, FilesInterceptor } from '@nestjs/platform-express';
 import type { Response } from 'express';
 import { DocumentsService } from './documents.service';
 import { DocumentExportService } from './services/document-export.service';
+import { DocumentBundleDownloadService } from './services/document-bundle-download.service';
 import { DocumentFormsService } from './services/document-forms.service';
+import { buildAdministrativeDocumentFilename } from './helpers/document-filename.helper';
 import { QueryDocumentDto } from './dto/query-document.dto';
 import { ExportDocumentsQueryDto } from './dto/export-documents-query.dto';
 import { ValidateDocumentDto } from './dto/validate-document.dto';
@@ -50,6 +52,7 @@ export class DocumentsController {
   constructor(
     private readonly documentsService: DocumentsService,
     private readonly documentExportService: DocumentExportService,
+    private readonly documentBundleDownloadService: DocumentBundleDownloadService,
     private readonly documentFormsService: DocumentFormsService,
   ) {}
 
@@ -226,17 +229,64 @@ export class DocumentsController {
 
   @Get(':id/file')
   @RequirePermission('VIEW_DOCUMENTS')
-  async getFile(@Param('id', ParseIntPipe) id: number, @GetUser() user: any, @Res() res: Response) {
+  async getFile(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('download') download: string | undefined,
+    @GetUser() user: any,
+    @Res() res: Response,
+  ) {
     const tenantCompanyId = this.assertTenantCompany(user);
     const { stream, plainSize, document } = await this.documentsService.getFileStream(id, tenantCompanyId);
+    const administrativeFileName = buildAdministrativeDocumentFilename(document);
+    const disposition =
+      download === '1' || download === 'true' ? 'attachment' : 'inline';
 
     res.set({
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="${encodeURIComponent(document.originalName)}"`,
+      'Content-Disposition': `${disposition}; filename="${administrativeFileName}"`,
       'Content-Length': String(plainSize ?? document.fileSize),
     });
 
     stream.pipe(res);
+  }
+
+  /**
+   * Devuelve información del legajo asociado (documentos vinculados y nombres administrativos)
+   * para el diálogo de descarga del visor PDF.
+   */
+  @Get(':id/download-bundle/info')
+  @RequirePermission('VIEW_DOCUMENTS')
+  getDownloadBundleInfo(
+    @Param('id', ParseIntPipe) id: number,
+    @GetUser() user: any,
+  ) {
+    const tenantCompanyId = this.assertTenantCompany(user);
+    return this.documentBundleDownloadService.getBundlePreviewInfo(
+      id,
+      tenantCompanyId,
+    );
+  }
+
+  /**
+   * Descarga los documentos asociados en un solo PDF unificado (`mode=merged`)
+   * o en archivos separados dentro de un paquete ZIP (`mode=zip`).
+   */
+  @Get(':id/download-bundle')
+  @RequirePermission('VIEW_DOCUMENTS')
+  downloadBundle(
+    @Param('id', ParseIntPipe) id: number,
+    @Query('mode') mode: string | undefined,
+    @GetUser() user: any,
+    @Res() res: Response,
+  ) {
+    const tenantCompanyId = this.assertTenantCompany(user);
+    return this.documentBundleDownloadService.streamAssociatedBundle({
+      documentId: id,
+      companyId: tenantCompanyId,
+      actorUserId: user.id,
+      mode: mode || 'merged',
+      res,
+    });
   }
 
   @Post('bulk-delete')

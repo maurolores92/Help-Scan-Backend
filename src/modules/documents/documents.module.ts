@@ -14,6 +14,7 @@ import { DocumentErpExportService } from './services/document-erp-export.service
 import { DocumentAiExtractorService } from './services/document-ai-extractor.service';
 import { DocumentDueAlertsService } from './services/document-due-alerts.service';
 import { DocumentExportService } from './services/document-export.service';
+import { DocumentBundleDownloadService } from './services/document-bundle-download.service';
 import { DocumentFiscalChecksService } from './services/document-fiscal-checks.service';
 import { DocumentFormsService } from './services/document-forms.service';
 import { DocumentLinksService } from './services/document-links.service';
@@ -49,6 +50,7 @@ import { PlansModule } from '../plans/plans.module';
     DocumentLinksService,
     DocumentDueAlertsService,
     DocumentExportService,
+    DocumentBundleDownloadService,
     DocumentProcessingQueueService,
     DocumentUploadQueueService,
     TenantInboxWatcherService,

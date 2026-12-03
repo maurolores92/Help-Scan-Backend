@@ -54,6 +54,7 @@
     "nodemailer": "^10.6.0",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
+    "pdf-lib": "^1.17.1",
     "pdf-parse": "^1.1.1",
     "pdfmake": "^0.3.12",
     "pg": "^8.23.1",

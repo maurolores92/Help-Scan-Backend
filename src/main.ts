@@ -69,6 +69,7 @@ async function bootstrap() {
       'x-requested-with',
       'cache-control',
     ],
+    exposedHeaders: ['Content-Disposition'],
     credentials: true,
   });
 
