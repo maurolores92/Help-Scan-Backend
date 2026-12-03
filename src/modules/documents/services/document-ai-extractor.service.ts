@@ -143,8 +143,8 @@ export class DocumentAiExtractorService implements OnModuleInit {
     }
 
     const apiKey = process.env.GEMINI_API_KEY?.trim();
-    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-4-hydrogen';
-    const effectiveModel = model === 'gemini-2.5-flash' ? 'gemini-4-hydrogen' : model;
+    const model = process.env.GEMINI_MODEL?.trim() || 'gemini-3.5-flash';
+    const effectiveModel = model === 'gemini-2.5-flash' ? 'gemini-3.5-flash' : model;
     const mode = (process.env.EXTRACTION_MODE || (apiKey ? 'hybrid' : 'local')).toUpperCase();
 
     if (apiKey) {
@@ -205,7 +205,7 @@ export class DocumentAiExtractorService implements OnModuleInit {
                 : 'gemini_text';
               const modeLog = useVisionForPython
                 ? `👁️ Documento escaneado/manuscrito (${pythonResult.extractionEngine}) para '${originalFileName}'. Complementando OCR (${rawTextToAnalyze.length} chars) con Gemini Vision...`
-                : `🧠 Enriqueciendo texto nativo OCR de Python con Gemini (${process.env.GEMINI_MODEL || 'gemini-4-hydrogen'}) para '${originalFileName}' (${rawTextToAnalyze.length} caracteres)...`;
+                : `🧠 Enriqueciendo texto nativo OCR de Python con Gemini (${process.env.GEMINI_MODEL || 'gemini-3.5-flash'}) para '${originalFileName}' (${rawTextToAnalyze.length} caracteres)...`;
 
               try {
                 this.logger.log(`[DocumentAiExtractor] ${modeLog}`);
@@ -367,15 +367,15 @@ export class DocumentAiExtractorService implements OnModuleInit {
   }): Promise<UniversalDocumentExtractionResult> {
     const userModel = process.env.GEMINI_MODEL?.trim();
     const primaryModel =
-      !userModel || userModel === 'gemini-2.5-flash' ? 'gemini-4-hydrogen' : userModel;
+      !userModel || userModel === 'gemini-2.5-flash' ? 'gemini-3.5-flash' : userModel;
 
-    // Cascada de modelos en orden de resiliencia (Gemini 4 Hydrogen primario)
+    // Cascada de modelos en orden de resiliencia
     const candidateModels = Array.from(
       new Set([
         primaryModel,
-        'gemini-4-hydrogen',
+        'gemini-3.5-flash',
+        'gemini-flash-lite-latest',
         'gemini-3.8-flash',
-        'gemini-4-neon',
         'gemini-flash-latest',
       ]),
     );
@@ -410,23 +410,17 @@ export class DocumentAiExtractorService implements OnModuleInit {
 
     for (const model of candidateModels) {
       const endpoint = `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent?key=${params.apiKey}`;
-      const generationConfig: Record<string, any> = {
-        temperature: 0.1,
-        responseMimeType: 'application/json',
-        maxOutputTokens: 8192,
-      };
-      if (model.startsWith('gemini-4')) {
-        generationConfig.thinkingConfig = {
-          thinkingLevel: params.mode === 'gemini_vision' ? 'medium' : 'low',
-        };
-      }
       try {
         const response = await fetch(endpoint, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({
             contents: [{ role: 'user', parts }],
-            generationConfig,
+            generationConfig: {
+              temperature: 0.1,
+              responseMimeType: 'application/json',
+              maxOutputTokens: 4096,
+            },
           }),
         });
 
