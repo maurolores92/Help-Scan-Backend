@@ -28,8 +28,11 @@ import { buildLinkedSummariesForDocument } from '../documents/helpers/document-m
 import {
   NOT_APPLICABLE_CIRCUIT,
   PurchaseCircuitSummary,
+  computeCompleteConciliationGroups,
   computePurchaseCircuits,
 } from '../documents/helpers/purchase-circuit.helper';
+import { buildConciliationGroupItems } from '../documents/helpers/conciliation-group.helper';
+import { Users } from '../users/users.model';
 import { computeClientAccountStatement } from './helpers/client-account-statement.helper';
 import { selectDocumentsToLink } from './helpers/counterparty-document-linking.helper';
 import { AuditService } from '../audit/audit.service';
@@ -449,6 +452,7 @@ export class ClientsService {
       computePurchaseCircuits(allCompanyDocsPlain, companyLinksPlain);
 
     const circuitSummary = { complete: 0, incomplete: 0 };
+    const completeCircuitKeys = new Set<string>();
 
     const enrichedRelated = related.map(
       ({ doc, clientRole, normalizedType }) => {
@@ -462,9 +466,8 @@ export class ClientsService {
         }));
         const purchaseCircuit =
           purchaseCircuits.get(doc.id) || NOT_APPLICABLE_CIRCUIT;
-        if (purchaseCircuit.status === 'COMPLETE') {
-          circuitSummary.complete++;
-          byTypeMap.circuito_completo = (byTypeMap.circuito_completo || 0) + 1;
+        if (purchaseCircuit.status === 'COMPLETE' && purchaseCircuit.circuitKey) {
+          completeCircuitKeys.add(purchaseCircuit.circuitKey);
         } else if (purchaseCircuit.status === 'INCOMPLETE') {
           circuitSummary.incomplete++;
         }
@@ -495,6 +498,11 @@ export class ClientsService {
         };
       },
     );
+
+    circuitSummary.complete = completeCircuitKeys.size;
+    if (completeCircuitKeys.size > 0) {
+      byTypeMap.circuito_completo = completeCircuitKeys.size;
+    }
 
     const accountStatement = computeClientAccountStatement(enrichedRelated);
 
@@ -635,6 +643,181 @@ export class ClientsService {
       meta: {
         totalItems,
         totalPages: Math.max(1, Math.ceil(totalItems / limit)),
+        currentPage: page,
+        itemsPerPage: limit,
+      },
+    };
+  }
+
+  /**
+   * Lista los legajos completos de Conciliación Completa (`1 fila = 1 circuito 3-vías`)
+   * pertenecientes al cliente o proveedor indicado, paginados por legajo.
+   */
+  async findClientConciliations(
+    id: number,
+    companyId: number,
+    query: QueryClientDocumentsDto,
+  ) {
+    const scopedCompanyId = this.assertValidCompanyScope(companyId);
+    const client = await this.findById(id, scopedCompanyId);
+    const page = Math.max(1, Number(query.page) || 1);
+    const limit = Math.min(100, Math.max(1, Number(query.limit) || 15));
+    const searchClean = cleanNullableString(query.search)?.toLowerCase() || '';
+
+    const allCompanyDocs = await this.documentModel.findAll({
+      where: { companyId: scopedCompanyId },
+      include: [
+        {
+          model: Users,
+          attributes: ['id', 'name', 'lastName', 'username', 'email'],
+          required: false,
+        },
+      ],
+      order: [['createdAt', 'DESC']],
+    });
+
+    const allCompanyDocsPlain = allCompanyDocs.map((rawDoc) =>
+      typeof (rawDoc as any).toJSON === 'function'
+        ? (rawDoc as any).toJSON()
+        : rawDoc,
+    );
+
+    const matchedClientDocIds = new Set<number>();
+    const docsById = new Map<number, any>();
+    for (const plain of allCompanyDocsPlain) {
+      docsById.set(Number(plain.id), plain);
+      const evaluation = evaluateClientRoleInDocument(client, plain);
+      const linkedAsSupplier = Number(plain.supplierId) === Number(client.id);
+      if (evaluation.matches || linkedAsSupplier) {
+        matchedClientDocIds.add(Number(plain.id));
+      }
+    }
+
+    if (matchedClientDocIds.size === 0 || !this.documentLinkModel) {
+      return {
+        data: [],
+        meta: {
+          totalItems: 0,
+          totalPages: 0,
+          currentPage: page,
+          itemsPerPage: limit,
+        },
+      };
+    }
+
+    const links = await this.documentLinkModel.findAll({
+      where: { companyId: scopedCompanyId },
+      include: [
+        {
+          model: Document,
+          as: 'sourceDocument',
+          attributes: [
+            'id',
+            'documentType',
+            'documentLetter',
+            'fiscalDirection',
+            'documentNumber',
+            'documentDate',
+            'originalName',
+            'totalAmount',
+          ],
+        },
+        {
+          model: Document,
+          as: 'targetDocument',
+          attributes: [
+            'id',
+            'documentType',
+            'documentLetter',
+            'fiscalDirection',
+            'documentNumber',
+            'documentDate',
+            'originalName',
+            'totalAmount',
+          ],
+        },
+      ],
+    });
+
+    const companyLinksPlain = links.map((lnk) =>
+      typeof (lnk as any).toJSON === 'function' ? (lnk as any).toJSON() : lnk,
+    );
+
+    const allLinksByDocId = new Map<number, any[]>();
+    for (const plainLink of companyLinksPlain) {
+      const srcList = allLinksByDocId.get(plainLink.sourceDocumentId) || [];
+      srcList.push(plainLink);
+      allLinksByDocId.set(plainLink.sourceDocumentId, srcList);
+
+      if (plainLink.targetDocumentId !== plainLink.sourceDocumentId) {
+        const tgtList = allLinksByDocId.get(plainLink.targetDocumentId) || [];
+        tgtList.push(plainLink);
+        allLinksByDocId.set(plainLink.targetDocumentId, tgtList);
+      }
+    }
+
+    const purchaseCircuits = computePurchaseCircuits(
+      allCompanyDocsPlain,
+      companyLinksPlain,
+    );
+
+    const completeGroups = computeCompleteConciliationGroups(
+      allCompanyDocsPlain,
+      companyLinksPlain,
+    ).filter((g) => g.coreDocumentIds.some((docId) => matchedClientDocIds.has(docId)));
+
+    // Enriquecer los documentos que pertenecen a los grupos del cliente
+    const enrichedDocsById = new Map<number, any>();
+    for (const g of completeGroups) {
+      for (const docId of g.allDocumentIds) {
+        if (enrichedDocsById.has(docId)) continue;
+        const plain = docsById.get(docId);
+        if (!plain) continue;
+        const docLinks = allLinksByDocId.get(docId) || [];
+        enrichedDocsById.set(docId, {
+          ...plain,
+          normalizedDocumentType: normalizeDocumentTypeBucket(plain.documentType),
+          linkedCount: docLinks.length,
+          linkedSummary: buildLinkedSummariesForDocument(docId, docLinks),
+          purchaseCircuit: purchaseCircuits.get(docId) || NOT_APPLICABLE_CIRCUIT,
+        });
+      }
+    }
+
+    let items = buildConciliationGroupItems(completeGroups, enrichedDocsById);
+
+    if (searchClean) {
+      items = items.filter((item) => {
+        const haystack = [
+          item.issuerName,
+          item.issuerTaxId,
+          item.recipientName,
+          item.recipientTaxId,
+          ...item.documents.flatMap((d) => [
+            d.originalName,
+            d.documentNumber,
+            d.purchaseOrderNumber,
+            d.documentType,
+            d.issuerName,
+            d.recipientName,
+          ]),
+        ]
+          .filter(Boolean)
+          .join(' ')
+          .toLowerCase();
+        return haystack.includes(searchClean);
+      });
+    }
+
+    const totalItems = items.length;
+    const offset = (page - 1) * limit;
+    const paged = items.slice(offset, offset + limit);
+
+    return {
+      data: paged,
+      meta: {
+        totalItems,
+        totalPages: Math.ceil(totalItems / limit),
         currentPage: page,
         itemsPerPage: limit,
       },

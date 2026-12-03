@@ -22,6 +22,7 @@ import type { Response } from 'express';
 import { DocumentsService } from './documents.service';
 import { DocumentExportService } from './services/document-export.service';
 import { DocumentBundleDownloadService } from './services/document-bundle-download.service';
+import { DocumentConciliationsService } from './services/document-conciliations.service';
 import { DocumentFormsService } from './services/document-forms.service';
 import { buildAdministrativeDocumentFilename } from './helpers/document-filename.helper';
 import { QueryDocumentDto } from './dto/query-document.dto';
@@ -53,6 +54,7 @@ export class DocumentsController {
     private readonly documentsService: DocumentsService,
     private readonly documentExportService: DocumentExportService,
     private readonly documentBundleDownloadService: DocumentBundleDownloadService,
+    private readonly documentConciliationsService: DocumentConciliationsService,
     private readonly documentFormsService: DocumentFormsService,
   ) {}
 
@@ -170,6 +172,21 @@ export class DocumentsController {
       user.id,
       query,
       res,
+    );
+  }
+
+  /**
+   * Lista legajos completos de Conciliación Completa agrupados y paginados (`1 fila = 1 circuito 3-vías`).
+   * Incluye los comprobantes extra conciliados (Recibos, NC/ND, OP) cuando el circuito 3-vías está completo.
+   * @permissions ['VIEW_DOCUMENTS']
+   */
+  @Get('conciliations')
+  @RequirePermission('VIEW_DOCUMENTS')
+  findConciliations(@GetUser() user: any, @Query() query: QueryDocumentDto) {
+    const tenantCompanyId = this.assertTenantCompany(user);
+    return this.documentConciliationsService.findCompleteConciliations(
+      tenantCompanyId,
+      query,
     );
   }
 

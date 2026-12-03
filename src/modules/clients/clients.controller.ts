@@ -49,6 +49,17 @@ export class ClientsController {
     return this.clientsService.findAll(companyId, query);
   }
 
+  @Get(':id/conciliations')
+  @RequirePermission('VIEW_CLIENTS')
+  findClientConciliations(
+    @Param('id', ParseIntPipe) id: number,
+    @Query() query: QueryClientDocumentsDto,
+    @GetUser() user: any,
+  ) {
+    const companyId = this.assertTenantCompany(user);
+    return this.clientsService.findClientConciliations(id, companyId, query);
+  }
+
   @Get(':id/documents')
   @RequirePermission('VIEW_CLIENTS')
   findClientDocuments(

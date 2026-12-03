@@ -466,7 +466,7 @@ export class DocumentsService {
           : Promise.resolve([]),
       ]);
 
-    let circuitCompleteCount = 0;
+    const completeCircuitKeys = new Set<string>();
     let circuitIncompleteCount = 0;
     if (this.documentLinksService && scopedDocsForCircuit.length > 0) {
       const circuits = await this.documentLinksService
@@ -475,11 +475,15 @@ export class DocumentsService {
       if (circuits) {
         for (const row of scopedDocsForCircuit) {
           const summary = circuits.get(Number(row.id));
-          if (summary?.status === 'COMPLETE') circuitCompleteCount++;
-          else if (summary?.status === 'INCOMPLETE') circuitIncompleteCount++;
+          if (summary?.status === 'COMPLETE' && summary.circuitKey) {
+            completeCircuitKeys.add(summary.circuitKey);
+          } else if (summary?.status === 'INCOMPLETE') {
+            circuitIncompleteCount++;
+          }
         }
       }
     }
+    const circuitCompleteCount = completeCircuitKeys.size;
 
     return {
       documentTypes: typeRows

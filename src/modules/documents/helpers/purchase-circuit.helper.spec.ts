@@ -1,5 +1,6 @@
 import { DocumentLinkType } from '../models/document-link.model';
 import {
+  computeCompleteConciliationGroups,
   computePurchaseCircuits,
   resolvePurchaseCircuitRole,
 } from './purchase-circuit.helper';
@@ -123,5 +124,53 @@ describe('purchase-circuit.helper', () => {
     expect(circuits.get(7)?.missing).toEqual(['orden_compra', 'remito']);
 
     expect(circuits.get(8)?.status).toBe('NOT_APPLICABLE');
+  });
+
+  it('agrupa conciliaciones completas en legajos únicos e incluye extras conciliados solo cuando el circuito 3-vías está completo', () => {
+    const groups = computeCompleteConciliationGroups(
+      [
+        // Legajo completo 1: OC(1) + Remito(2) + Factura(3) + Recibo(4)
+        { id: 1, documentType: 'orden_compra', documentNumber: 'OC-1' },
+        { id: 2, documentType: 'remito', documentNumber: 'REM-1' },
+        { id: 3, documentType: 'factura', documentNumber: 'FAC-1' },
+        { id: 4, documentType: 'recibo', documentNumber: 'REC-1' },
+        // Incompleto: Factura(10) + Recibo(11) sin OC ni Remito -> NO debe aparecer
+        { id: 10, documentType: 'factura', documentNumber: 'FAC-2' },
+        { id: 11, documentType: 'recibo', documentNumber: 'REC-2' },
+      ],
+      [
+        {
+          sourceDocumentId: 2,
+          targetDocumentId: 1,
+          linkType: DocumentLinkType.ORDER_FULFILLMENT,
+          createdAt: '2026-12-01T10:00:00.000Z',
+        },
+        {
+          sourceDocumentId: 3,
+          targetDocumentId: 2,
+          linkType: DocumentLinkType.BILLING_FROM_DELIVERY,
+          createdAt: '2026-12-02T15:30:00.000Z',
+        },
+        {
+          sourceDocumentId: 4,
+          targetDocumentId: 3,
+          linkType: DocumentLinkType.PAYMENT_IMPUTATION,
+          createdAt: '2026-12-03T09:00:00.000Z',
+        },
+        {
+          sourceDocumentId: 11,
+          targetDocumentId: 10,
+          linkType: DocumentLinkType.PAYMENT_IMPUTATION,
+          createdAt: '2026-12-03T11:00:00.000Z',
+        },
+      ],
+    );
+
+    expect(groups).toHaveLength(1);
+    expect(groups[0].circuitKey).toBe('circuit-1');
+    expect(groups[0].coreDocumentIds).toEqual([1, 2, 3]);
+    expect(groups[0].extraDocumentIds).toEqual([4]);
+    expect(groups[0].allDocumentIds).toEqual([1, 2, 3, 4]);
+    expect(groups[0].conciliationDate).toBe('2026-12-02T15:30:00.000Z');
   });
 });
