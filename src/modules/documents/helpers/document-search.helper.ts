@@ -145,8 +145,13 @@ export const buildDocumentSearchWhere = (
     andConditions.push({ source });
   }
 
-  if (documentType && documentType.toLowerCase().trim() !== 'circuito_completo') {
-    andConditions.push({ documentType: documentType.toLowerCase().trim() });
+  const normalizedFilterType = documentType?.toLowerCase().trim();
+  if (
+    normalizedFilterType &&
+    normalizedFilterType !== 'circuito_completo' &&
+    normalizedFilterType !== 'conciliacion_completa'
+  ) {
+    andConditions.push({ documentType: normalizedFilterType });
   }
 
   if (purchaseOrderNumber) {

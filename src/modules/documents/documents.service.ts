@@ -457,7 +457,7 @@ export class DocumentsService {
           Array<{ department: string; count: string | number }>
         >,
 
-        circuitScope === 'purchases' && this.documentLinksService
+        this.documentLinksService
           ? (this.documentModel.findAll({
               attributes: ['id'],
               where: scopeWhere,
@@ -468,11 +468,7 @@ export class DocumentsService {
 
     let circuitCompleteCount = 0;
     let circuitIncompleteCount = 0;
-    if (
-      circuitScope === 'purchases' &&
-      this.documentLinksService &&
-      scopedDocsForCircuit.length > 0
-    ) {
+    if (this.documentLinksService && scopedDocsForCircuit.length > 0) {
       const circuits = await this.documentLinksService
         .getCompanyPurchaseCircuits(scopedCompanyId)
         .catch(() => null);
@@ -945,8 +941,10 @@ export class DocumentsService {
     const offset = (page - 1) * limit;
     let where: any = buildDocumentSearchWhere(scopedCompanyId, query);
 
+    const normalizedDocType = query.documentType?.toLowerCase().trim();
     const requestedCircuitStatus =
-      query.documentType?.toLowerCase().trim() === 'circuito_completo'
+      normalizedDocType === 'circuito_completo' ||
+      normalizedDocType === 'conciliacion_completa'
         ? 'COMPLETE'
         : query.circuitStatus;
 

@@ -499,10 +499,12 @@ export class ClientsService {
     const accountStatement = computeClientAccountStatement(enrichedRelated);
 
     const searchClean = cleanNullableString(search)?.toLowerCase() || '';
+    const rawTypeFilter = String(documentType || '')
+      .toLowerCase()
+      .trim();
     const isCircuitCompleteTab =
-      String(documentType || '')
-        .toLowerCase()
-        .trim() === 'circuito_completo';
+      rawTypeFilter === 'circuito_completo' ||
+      rawTypeFilter === 'conciliacion_completa';
     const requestedType =
       documentType && documentType !== 'all' && !isCircuitCompleteTab
         ? normalizeDocumentTypeBucket(documentType)
