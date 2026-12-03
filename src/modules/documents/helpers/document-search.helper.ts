@@ -1,7 +1,60 @@
 import { ForbiddenException } from '@nestjs/common';
 import { literal, Op, WhereOptions } from 'sequelize';
-import { Document, DocumentPaymentStatus } from '../document.model';
+import {
+  Document,
+  DocumentFiscalDirection,
+  DocumentPaymentStatus,
+} from '../document.model';
 import { QueryDocumentDto } from '../dto/query-document.dto';
+
+export const PURCHASE_ORDER_TYPE_VALUES = [
+  'orden_compra',
+  'orden_de_compra',
+  'purchase_order',
+  'oc',
+];
+
+/**
+ * Condición Sequelize para aislar documentos del circuito Compras (proveedores) o Ventas (clientes),
+ * incluyendo las Órdenes de Compra emitidas a proveedores en Compras y las OC recibidas de clientes en Ventas.
+ */
+export const buildCircuitScopeWhereCondition = (
+  circuitScope: 'purchases' | 'sales',
+): Record<symbol, any> => {
+  if (circuitScope === 'purchases') {
+    return {
+      [Op.or]: [
+        {
+          fiscalDirection: DocumentFiscalDirection.RECEIVED,
+          [Op.or]: [
+            { documentType: { [Op.is]: null } },
+            { documentType: { [Op.notIn]: PURCHASE_ORDER_TYPE_VALUES } },
+          ],
+        },
+        {
+          fiscalDirection: DocumentFiscalDirection.EMITTED,
+          documentType: { [Op.in]: PURCHASE_ORDER_TYPE_VALUES },
+        },
+      ],
+    };
+  }
+
+  return {
+    [Op.or]: [
+      {
+        fiscalDirection: DocumentFiscalDirection.EMITTED,
+        [Op.or]: [
+          { documentType: { [Op.is]: null } },
+          { documentType: { [Op.notIn]: PURCHASE_ORDER_TYPE_VALUES } },
+        ],
+      },
+      {
+        fiscalDirection: DocumentFiscalDirection.RECEIVED,
+        documentType: { [Op.in]: PURCHASE_ORDER_TYPE_VALUES },
+      },
+    ],
+  };
+};
 
 /**
  * Construye condiciones de filtrado multitenant estricto por `companyId` y búsqueda universal profunda
@@ -22,6 +75,7 @@ export const buildDocumentSearchWhere = (
     search,
     status,
     fiscalDirection,
+    circuitScope,
     paymentStatus,
     dueFilter,
     source,
@@ -44,7 +98,9 @@ export const buildDocumentSearchWhere = (
     andConditions.push({ status });
   }
 
-  if (fiscalDirection) {
+  if (circuitScope) {
+    andConditions.push(buildCircuitScopeWhereCondition(circuitScope));
+  } else if (fiscalDirection) {
     andConditions.push({ fiscalDirection });
   }
 
@@ -89,7 +145,7 @@ export const buildDocumentSearchWhere = (
     andConditions.push({ source });
   }
 
-  if (documentType) {
+  if (documentType && documentType.toLowerCase().trim() !== 'circuito_completo') {
     andConditions.push({ documentType: documentType.toLowerCase().trim() });
   }
 

@@ -349,9 +349,11 @@ export function evaluateCounterpartyCompatibility(
 }
 
 /**
- * Valida coherencia de circuito Ventas/Compras para OC <-> Factura/Remito:
- * - Ventas: OC Recibida (RECEIVED) <-> Factura Emitida (EMITTED)
- * - Compras: OC Emitida (EMITTED) <-> Factura Recibida (RECEIVED)
+ * Valida coherencia de circuito Ventas/Compras para vínculos comerciales:
+ * - ORDER_FULFILLMENT (OC <-> Factura/Remito): sentidos opuestos
+ *   (Ventas: OC RECEIVED <-> Factura/Remito EMITTED; Compras: OC EMITTED <-> Factura/Remito RECEIVED)
+ * - BILLING_FROM_DELIVERY (Factura <-> Remito): mismo sentido
+ *   (Compras: RECEIVED <-> RECEIVED; Ventas: EMITTED <-> EMITTED)
  * Si alguno está en UNKNOWN o sin definir, no bloquea.
  */
 export function evaluateOrderCircuitCompatibility(
@@ -359,13 +361,19 @@ export function evaluateOrderCircuitCompatibility(
   b: MatchableDocumentCandidate,
   linkType: DocumentLinkType,
 ): boolean {
-  if (linkType !== DocumentLinkType.ORDER_FULFILLMENT) return true;
   const dirA = String(a.fiscalDirection || '').toUpperCase();
   const dirB = String(b.fiscalDirection || '').toUpperCase();
   const knownA = dirA === 'EMITTED' || dirA === 'RECEIVED';
   const knownB = dirB === 'EMITTED' || dirB === 'RECEIVED';
   if (!knownA || !knownB) return true;
-  return dirA !== dirB;
+
+  if (linkType === DocumentLinkType.ORDER_FULFILLMENT) {
+    return dirA !== dirB;
+  }
+  if (linkType === DocumentLinkType.BILLING_FROM_DELIVERY) {
+    return dirA === dirB;
+  }
+  return true;
 }
 
 /**
@@ -503,6 +511,14 @@ export function extractVoucherReferencesFromDocument(
 
   pushRef(formData.associatedVoucher || attrs.comprobante_asociado, null, null);
   pushRef(doc.referenceNumber, null, null);
+  pushRef(
+    formData.deliveryNoteNumber ||
+      attrs.remito ||
+      attrs.numero_remito ||
+      attrs.remito_asociado,
+    'remito',
+    null,
+  );
   pushRef(doc.purchaseOrderNumber, 'orden_compra', null);
   pushRef(formData.purchaseOrderNumber, 'orden_compra', null);
   pushRef(

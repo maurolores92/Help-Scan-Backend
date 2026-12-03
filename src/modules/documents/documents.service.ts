@@ -47,7 +47,10 @@ import {
   isValidPdfBufferHeader,
   prepareTenantPdfStorageTarget,
 } from './helpers/document-storage.helper';
-import { buildDocumentSearchWhere } from './helpers/document-search.helper';
+import {
+  buildCircuitScopeWhereCondition,
+  buildDocumentSearchWhere,
+} from './helpers/document-search.helper';
 import { extractDiscountInputFromMetadata } from './helpers/document-fiscal-checks.helper';
 import { DocumentFiscalChecksService } from './services/document-fiscal-checks.service';
 import { DocumentLinksService } from './services/document-links.service';
@@ -407,40 +410,80 @@ export class DocumentsService {
     );
   }
 
-  async getFacets(companyId: number) {
+  async getFacets(companyId: number, circuitScope?: 'purchases' | 'sales') {
     const scopedCompanyId = this.assertValidCompanyScope(companyId);
+    const scopeWhere = circuitScope
+      ? {
+          [Op.and]: [
+            { companyId: scopedCompanyId },
+            buildCircuitScopeWhereCondition(circuitScope),
+          ],
+        }
+      : { companyId: scopedCompanyId };
 
-    const [typeRows, statusRows, departmentRows] = await Promise.all([
-      this.documentModel.findAll({
-        attributes: ['documentType', [fn('COUNT', col('id')), 'count']],
-        where: { companyId: scopedCompanyId, documentType: { [Op.ne]: null } },
-        group: ['documentType'],
-        order: [[fn('COUNT', col('id')), 'DESC']],
-        raw: true,
-      }) as unknown as Promise<
-        Array<{ documentType: string; count: string | number }>
-      >,
+    const [typeRows, statusRows, departmentRows, scopedDocsForCircuit] =
+      await Promise.all([
+        this.documentModel.findAll({
+          attributes: ['documentType', [fn('COUNT', col('id')), 'count']],
+          where: {
+            [Op.and]: [scopeWhere, { documentType: { [Op.ne]: null } }],
+          },
+          group: ['documentType'],
+          order: [[fn('COUNT', col('id')), 'DESC']],
+          raw: true,
+        }) as unknown as Promise<
+          Array<{ documentType: string; count: string | number }>
+        >,
 
-      this.documentModel.findAll({
-        attributes: ['status', [fn('COUNT', col('id')), 'count']],
-        where: { companyId: scopedCompanyId },
-        group: ['status'],
-        raw: true,
-      }) as unknown as Promise<
-        Array<{ status: string; count: string | number }>
-      >,
+        this.documentModel.findAll({
+          attributes: ['status', [fn('COUNT', col('id')), 'count']],
+          where: scopeWhere,
+          group: ['status'],
+          raw: true,
+        }) as unknown as Promise<
+          Array<{ status: string; count: string | number }>
+        >,
 
-      this.documentModel.findAll({
-        attributes: ['department', [fn('COUNT', col('id')), 'count']],
-        where: { companyId: scopedCompanyId, department: { [Op.ne]: null } },
-        group: ['department'],
-        order: [[fn('COUNT', col('id')), 'DESC']],
-        limit: 15,
-        raw: true,
-      }) as unknown as Promise<
-        Array<{ department: string; count: string | number }>
-      >,
-    ]);
+        this.documentModel.findAll({
+          attributes: ['department', [fn('COUNT', col('id')), 'count']],
+          where: {
+            [Op.and]: [scopeWhere, { department: { [Op.ne]: null } }],
+          },
+          group: ['department'],
+          order: [[fn('COUNT', col('id')), 'DESC']],
+          limit: 15,
+          raw: true,
+        }) as unknown as Promise<
+          Array<{ department: string; count: string | number }>
+        >,
+
+        circuitScope === 'purchases' && this.documentLinksService
+          ? (this.documentModel.findAll({
+              attributes: ['id'],
+              where: scopeWhere,
+              raw: true,
+            }) as unknown as Promise<Array<{ id: number }>>)
+          : Promise.resolve([]),
+      ]);
+
+    let circuitCompleteCount = 0;
+    let circuitIncompleteCount = 0;
+    if (
+      circuitScope === 'purchases' &&
+      this.documentLinksService &&
+      scopedDocsForCircuit.length > 0
+    ) {
+      const circuits = await this.documentLinksService
+        .getCompanyPurchaseCircuits(scopedCompanyId)
+        .catch(() => null);
+      if (circuits) {
+        for (const row of scopedDocsForCircuit) {
+          const summary = circuits.get(Number(row.id));
+          if (summary?.status === 'COMPLETE') circuitCompleteCount++;
+          else if (summary?.status === 'INCOMPLETE') circuitIncompleteCount++;
+        }
+      }
+    }
 
     return {
       documentTypes: typeRows
@@ -452,6 +495,10 @@ export class DocumentsService {
       departments: departmentRows
         .filter((r) => Boolean(r.department))
         .map((r) => ({ value: r.department, count: Number(r.count) })),
+      circuitSummary: {
+        complete: circuitCompleteCount,
+        incomplete: circuitIncompleteCount,
+      },
     };
   }
 
@@ -896,7 +943,36 @@ export class DocumentsService {
     const scopedCompanyId = this.assertValidCompanyScope(companyId);
     const { page = 1, limit = 20 } = query;
     const offset = (page - 1) * limit;
-    const where = buildDocumentSearchWhere(scopedCompanyId, query);
+    let where: any = buildDocumentSearchWhere(scopedCompanyId, query);
+
+    const requestedCircuitStatus =
+      query.documentType?.toLowerCase().trim() === 'circuito_completo'
+        ? 'COMPLETE'
+        : query.circuitStatus;
+
+    if (requestedCircuitStatus && this.documentLinksService) {
+      const circuits = await this.documentLinksService.getCompanyPurchaseCircuits(
+        scopedCompanyId,
+      );
+      const matchingIds: number[] = [];
+      for (const [docId, summary] of circuits.entries()) {
+        if (summary.status === requestedCircuitStatus) {
+          matchingIds.push(docId);
+        }
+      }
+      if (matchingIds.length === 0) {
+        return {
+          data: [],
+          meta: {
+            totalItems: 0,
+            totalPages: 0,
+            currentPage: page,
+            itemsPerPage: limit,
+          },
+        };
+      }
+      where = { [Op.and]: [where, { id: { [Op.in]: matchingIds } }] };
+    }
 
     const { rows, count } = await this.documentModel.findAndCountAll({
       where,

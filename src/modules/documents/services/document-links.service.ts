@@ -30,6 +30,11 @@ import {
   scoreMatchCandidate,
 } from '../helpers/document-matching.helper';
 import {
+  NOT_APPLICABLE_CIRCUIT,
+  PurchaseCircuitSummary,
+  computePurchaseCircuits,
+} from '../helpers/purchase-circuit.helper';
+import {
   BatchDocumentLinksDto,
   CreateDocumentLinkDto,
   UpdateDocumentLinkDto,
@@ -342,22 +347,57 @@ export class DocumentLinksService {
   }
 
   /**
+   * Calcula el mapa de estado del circuito 3-vías (OC + Remito + Factura) para todos los
+   * documentos de la compañía, soportando vínculos indirectos (ej. OC <-> Remito <-> Factura).
+   */
+  async getCompanyPurchaseCircuits(
+    companyId: number,
+  ): Promise<Map<number, PurchaseCircuitSummary>> {
+    const scopedCompanyId = this.assertCompanyScope(companyId);
+    const [companyDocs, companyLinks] = await Promise.all([
+      this.documentModel.findAll({
+        where: { companyId: scopedCompanyId },
+        attributes: [
+          'id',
+          'documentType',
+          'documentNumber',
+          'documentDate',
+          'fiscalDirection',
+        ],
+        raw: true,
+      }),
+      this.documentLinkModel.findAll({
+        where: { companyId: scopedCompanyId },
+        attributes: ['sourceDocumentId', 'targetDocumentId', 'linkType'],
+        raw: true,
+      }),
+    ]);
+
+    return computePurchaseCircuits(companyDocs as any[], companyLinks as any[]);
+  }
+
+  /**
    * Enriquece un listado paginado de documentos con conteo de vínculos,
-   * resumen de saldo pendiente y saldo disponible por imputar.
+   * resumen de saldo pendiente, saldo disponible por imputar y estado del circuito 3-vías.
    */
   async enrichDocumentsWithBalances(companyId: number, docs: Document[]) {
     if (!docs || docs.length === 0) return [];
     const docIds = docs.map((d) => d.id);
-    const links = await this.documentLinkModel.findAll({
-      where: {
-        companyId,
-        [Op.or]: [{ sourceDocumentId: docIds }, { targetDocumentId: docIds }],
-      },
-      include: [
-        { model: Document, as: 'sourceDocument', attributes: COMPACT_LINK_DOC_ATTRIBUTES },
-        { model: Document, as: 'targetDocument', attributes: COMPACT_LINK_DOC_ATTRIBUTES },
-      ],
-    });
+    const [links, purchaseCircuits] = await Promise.all([
+      this.documentLinkModel.findAll({
+        where: {
+          companyId,
+          [Op.or]: [{ sourceDocumentId: docIds }, { targetDocumentId: docIds }],
+        },
+        include: [
+          { model: Document, as: 'sourceDocument', attributes: COMPACT_LINK_DOC_ATTRIBUTES },
+          { model: Document, as: 'targetDocument', attributes: COMPACT_LINK_DOC_ATTRIBUTES },
+        ],
+      }),
+      this.getCompanyPurchaseCircuits(companyId).catch(
+        () => new Map<number, PurchaseCircuitSummary>(),
+      ),
+    ]);
 
     const linksByDocId = new Map<number, any[]>();
     for (const lnk of links) {
@@ -388,6 +428,7 @@ export class DocumentLinksService {
         ...plainDoc,
         linkedCount: docLinks.length,
         linkedSummary: buildLinkedSummariesForDocument(doc.id, docLinks),
+        purchaseCircuit: purchaseCircuits.get(doc.id) || NOT_APPLICABLE_CIRCUIT,
         balanceSummary: computeDocumentBalanceSummary({
           documentId: doc.id,
           documentType: doc.documentType,

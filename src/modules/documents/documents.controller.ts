@@ -118,9 +118,16 @@ export class DocumentsController {
 
   @Get('facets')
   @RequirePermission('VIEW_DOCUMENTS')
-  getFacets(@GetUser() user: any) {
+  getFacets(
+    @GetUser() user: any,
+    @Query('circuitScope') circuitScope?: 'purchases' | 'sales',
+  ) {
     const tenantCompanyId = this.assertTenantCompany(user);
-    return this.documentsService.getFacets(tenantCompanyId);
+    const validScope =
+      circuitScope === 'purchases' || circuitScope === 'sales'
+        ? circuitScope
+        : undefined;
+    return this.documentsService.getFacets(tenantCompanyId, validScope);
   }
 
   @Get('uploaders')

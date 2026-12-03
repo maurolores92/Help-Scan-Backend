@@ -25,6 +25,11 @@ import {
   computeSourceImputationSummary,
 } from '../documents/helpers/document-balance.helper';
 import { buildLinkedSummariesForDocument } from '../documents/helpers/document-matching.helper';
+import {
+  NOT_APPLICABLE_CIRCUIT,
+  PurchaseCircuitSummary,
+  computePurchaseCircuits,
+} from '../documents/helpers/purchase-circuit.helper';
 import { computeClientAccountStatement } from './helpers/client-account-statement.helper';
 import { selectDocumentsToLink } from './helpers/counterparty-document-linking.helper';
 import { AuditService } from '../audit/audit.service';
@@ -289,6 +294,7 @@ export class ClientsService {
       status,
       paymentStatus,
       linkState = 'all',
+      circuitStatus = 'all',
       search,
       page = 1,
       limit = 15,
@@ -299,6 +305,8 @@ export class ClientsService {
       attributes: [
         'id',
         'clientId',
+        'supplierId',
+        'fiscalDirection',
         'originalName',
         'documentType',
         'documentLetter',
@@ -327,6 +335,12 @@ export class ClientsService {
       order: [['createdAt', 'DESC']],
     });
 
+    const allCompanyDocsPlain = allCompanyDocs.map((rawDoc) =>
+      typeof (rawDoc as any).toJSON === 'function'
+        ? (rawDoc as any).toJSON()
+        : rawDoc,
+    );
+
     const related: Array<{
       doc: any;
       clientRole: ClientDocumentRole;
@@ -337,33 +351,26 @@ export class ClientsService {
     const byRole = { all: 0, issuer: 0, recipient: 0, linked: 0 };
     const byStatus = { pendingApproval: 0, validated: 0, error: 0 };
 
-    for (const rawDoc of allCompanyDocs) {
-      const plain =
-        typeof (rawDoc as any).toJSON === 'function'
-          ? (rawDoc as any).toJSON()
-          : rawDoc;
+    for (const plain of allCompanyDocsPlain) {
       const evaluation = evaluateClientRoleInDocument(client, plain);
-      if (!evaluation.matches) continue;
+      const linkedAsSupplier = Number(plain.supplierId) === Number(client.id);
+      if (!evaluation.matches && !linkedAsSupplier) continue;
 
+      const resolvedRole: ClientDocumentRole = evaluation.matches
+        ? evaluation.clientRole
+        : 'linked';
       const normalizedType = normalizeDocumentTypeBucket(plain.documentType);
       related.push({
         doc: plain,
-        clientRole: evaluation.clientRole,
+        clientRole: resolvedRole,
         normalizedType,
       });
 
       byRole.all++;
-      if (
-        evaluation.clientRole === 'issuer' ||
-        evaluation.clientRole === 'both'
-      )
-        byRole.issuer++;
-      if (
-        evaluation.clientRole === 'recipient' ||
-        evaluation.clientRole === 'both'
-      )
+      if (resolvedRole === 'issuer' || resolvedRole === 'both') byRole.issuer++;
+      if (resolvedRole === 'recipient' || resolvedRole === 'both')
         byRole.recipient++;
-      if (evaluation.clientRole === 'linked') byRole.linked++;
+      if (resolvedRole === 'linked') byRole.linked++;
 
       byTypeMap[normalizedType] = (byTypeMap[normalizedType] || 0) + 1;
 
@@ -387,16 +394,10 @@ export class ClientsService {
     }
 
     const allLinksByDocId = new Map<number, any[]>();
+    let companyLinksPlain: any[] = [];
     if (this.documentLinkModel && related.length > 0) {
-      const relatedIds = related.map((item) => item.doc.id);
       const links = await this.documentLinkModel.findAll({
-        where: {
-          companyId: scopedCompanyId,
-          [Op.or]: [
-            { sourceDocumentId: relatedIds },
-            { targetDocumentId: relatedIds },
-          ],
-        },
+        where: { companyId: scopedCompanyId },
         include: [
           {
             model: Document,
@@ -428,11 +429,10 @@ export class ClientsService {
           },
         ],
       });
-      for (const lnk of links) {
-        const plainLink =
-          typeof (lnk as any).toJSON === 'function'
-            ? (lnk as any).toJSON()
-            : lnk;
+      companyLinksPlain = links.map((lnk) =>
+        typeof (lnk as any).toJSON === 'function' ? (lnk as any).toJSON() : lnk,
+      );
+      for (const plainLink of companyLinksPlain) {
         const srcList = allLinksByDocId.get(plainLink.sourceDocumentId) || [];
         srcList.push(plainLink);
         allLinksByDocId.set(plainLink.sourceDocumentId, srcList);
@@ -445,6 +445,11 @@ export class ClientsService {
       }
     }
 
+    const purchaseCircuits: Map<number, PurchaseCircuitSummary> =
+      computePurchaseCircuits(allCompanyDocsPlain, companyLinksPlain);
+
+    const circuitSummary = { complete: 0, incomplete: 0 };
+
     const enrichedRelated = related.map(
       ({ doc, clientRole, normalizedType }) => {
         const docLinks = allLinksByDocId.get(doc.id) || [];
@@ -455,6 +460,15 @@ export class ClientsService {
           appliedAmount: l.appliedAmount,
           sourceTotalAmount: l.sourceDocument?.totalAmount,
         }));
+        const purchaseCircuit =
+          purchaseCircuits.get(doc.id) || NOT_APPLICABLE_CIRCUIT;
+        if (purchaseCircuit.status === 'COMPLETE') {
+          circuitSummary.complete++;
+          byTypeMap.circuito_completo = (byTypeMap.circuito_completo || 0) + 1;
+        } else if (purchaseCircuit.status === 'INCOMPLETE') {
+          circuitSummary.incomplete++;
+        }
+
         const balanceSummary = computeDocumentBalanceSummary({
           documentId: doc.id,
           documentType: doc.documentType,
@@ -475,6 +489,7 @@ export class ClientsService {
           normalizedType,
           linkedCount: docLinks.length,
           linkedSummary: buildLinkedSummariesForDocument(doc.id, docLinks),
+          purchaseCircuit,
           balanceSummary,
           imputationSummary,
         };
@@ -484,14 +499,34 @@ export class ClientsService {
     const accountStatement = computeClientAccountStatement(enrichedRelated);
 
     const searchClean = cleanNullableString(search)?.toLowerCase() || '';
+    const isCircuitCompleteTab =
+      String(documentType || '')
+        .toLowerCase()
+        .trim() === 'circuito_completo';
     const requestedType =
-      documentType && documentType !== 'all'
+      documentType && documentType !== 'all' && !isCircuitCompleteTab
         ? normalizeDocumentTypeBucket(documentType)
         : null;
 
     const filtered = enrichedRelated.filter(
-      ({ doc, clientRole, normalizedType, linkedCount, balanceSummary }) => {
+      ({
+        doc,
+        clientRole,
+        normalizedType,
+        linkedCount,
+        purchaseCircuit,
+        balanceSummary,
+      }) => {
+        if (isCircuitCompleteTab && purchaseCircuit.status !== 'COMPLETE')
+          return false;
         if (requestedType && normalizedType !== requestedType) return false;
+        if (
+          circuitStatus &&
+          circuitStatus !== 'all' &&
+          purchaseCircuit.status !== circuitStatus
+        ) {
+          return false;
+        }
         if (
           role === 'issuer' &&
           clientRole !== 'issuer' &&
@@ -560,6 +595,7 @@ export class ClientsService {
           normalizedType,
           linkedCount,
           linkedSummary,
+          purchaseCircuit,
           balanceSummary,
           imputationSummary,
         }) => ({
@@ -568,12 +604,14 @@ export class ClientsService {
           normalizedDocumentType: normalizedType,
           linkedCount,
           linkedSummary,
+          purchaseCircuit,
           balanceSummary,
           imputationSummary,
         }),
       );
 
     const typeCounts = Object.entries(byTypeMap)
+      .filter(([type]) => type !== 'circuito_completo')
       .map(([type, count]) => ({ documentType: type, count }))
       .sort((a, b) => b.count - a.count);
 
@@ -589,6 +627,7 @@ export class ClientsService {
         byStatus,
         byType: byTypeMap,
         typeCounts,
+        circuitSummary,
         accountStatement,
       },
       meta: {

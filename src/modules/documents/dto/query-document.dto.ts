@@ -16,6 +16,14 @@ export class QueryDocumentDto {
   fiscalDirection?: DocumentFiscalDirection;
 
   @IsOptional()
+  @IsIn(['purchases', 'sales'])
+  circuitScope?: 'purchases' | 'sales';
+
+  @IsOptional()
+  @IsIn(['COMPLETE', 'INCOMPLETE'])
+  circuitStatus?: 'COMPLETE' | 'INCOMPLETE';
+
+  @IsOptional()
   @IsEnum(DocumentPaymentStatus)
   paymentStatus?: DocumentPaymentStatus;
 

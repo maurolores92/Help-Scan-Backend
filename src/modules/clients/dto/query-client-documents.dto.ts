@@ -23,6 +23,10 @@ export class QueryClientDocumentsDto {
   linkState?: 'all' | 'linked' | 'unlinked';
 
   @IsOptional()
+  @IsIn(['all', 'COMPLETE', 'INCOMPLETE'])
+  circuitStatus?: 'all' | 'COMPLETE' | 'INCOMPLETE';
+
+  @IsOptional()
   @IsString()
   search?: string;
 
