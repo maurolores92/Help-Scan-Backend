@@ -6,7 +6,10 @@ import { DocumentLink } from '../models/document-link.model';
 import { DocumentFormRecord } from '../models/document-form-record.model';
 import { Company } from '../../companies/company.model';
 import { Client } from '../../clients/client.model';
-import { Users } from '../../users/users.model';
+import {
+  buildDocumentUploaderInclude,
+  buildDocumentValidatorInclude,
+} from '../helpers/document-user-includes.helper';
 import { QueryDocumentDto } from '../dto/query-document.dto';
 import { buildDocumentSearchWhere } from '../helpers/document-search.helper';
 import { computeCompleteConciliationGroups } from '../helpers/purchase-circuit.helper';
@@ -280,11 +283,8 @@ export class DocumentConciliationsService {
           attributes: ['id', 'name', 'tradeName', 'taxId', 'erpCode'],
           required: false,
         },
-        {
-          model: Users,
-          attributes: ['id', 'name', 'lastName', 'username', 'email'],
-          required: false,
-        },
+        buildDocumentUploaderInclude(),
+        buildDocumentValidatorInclude(),
         {
           model: DocumentFormRecord,
           attributes: [

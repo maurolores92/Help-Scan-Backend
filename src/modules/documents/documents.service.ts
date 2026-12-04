@@ -39,6 +39,10 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { Company } from '../companies/company.model';
 import { Client } from '../clients/client.model';
 import { Users } from '../users/users.model';
+import {
+  buildDocumentUploaderInclude,
+  buildDocumentValidatorInclude,
+} from './helpers/document-user-includes.helper';
 import { ClientsService } from '../clients/clients.service';
 import { SupplierRegistryService } from '../clients/services/supplier-registry.service';
 import { TenantQuotasService } from '../plans/services/tenant-quotas.service';
@@ -1007,11 +1011,8 @@ export class DocumentsService {
           attributes: ['id', 'name', 'tradeName', 'taxId', 'erpCode'],
           required: false,
         },
-        {
-          model: Users,
-          attributes: ['id', 'name', 'lastName', 'username', 'email'],
-          required: false,
-        },
+        buildDocumentUploaderInclude(),
+        buildDocumentValidatorInclude(),
         {
           model: DocumentFormRecord,
           attributes: [
@@ -1074,11 +1075,8 @@ export class DocumentsService {
           attributes: ['id', 'name', 'tradeName', 'taxId', 'erpCode'],
           required: false,
         },
-        {
-          model: Users,
-          attributes: ['id', 'name', 'lastName', 'username', 'email'],
-          required: false,
-        },
+        buildDocumentUploaderInclude(),
+        buildDocumentValidatorInclude(),
         {
           model: DocumentFormRecord,
           attributes: [

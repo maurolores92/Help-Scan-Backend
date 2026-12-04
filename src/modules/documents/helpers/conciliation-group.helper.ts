@@ -38,6 +38,8 @@ export interface ConciliationGroupItem {
   totalCount: number;
   allValidated: boolean;
   latestValidatedAt: string | null;
+  /** Nombre y apellido de quien hizo la última validación del legajo. */
+  latestValidatorLabel: string | null;
   warningsCount: number;
   hasDuplicateWarning: boolean;
   sources: ConciliationSourceInfo[];
@@ -54,7 +56,7 @@ function toPlain(doc: any): any {
   return typeof doc?.toJSON === 'function' ? doc.toJSON() : doc;
 }
 
-function formatUploaderLabel(user: any): string | null {
+function formatUserDisplayName(user: any): string | null {
   if (!user) return null;
   const fullName = `${user.name || ''} ${user.lastName || ''}`.trim();
   if (fullName) return fullName;
@@ -213,7 +215,7 @@ export function buildConciliationGroupItems(
     const sourceMap = new Map<string, ConciliationSourceInfo>();
     for (const doc of sortedDocs) {
       const srcKey = String(doc.source || 'APP_UPLOAD');
-      const uploaderLabel = formatUploaderLabel(doc.user);
+      const uploaderLabel = formatUserDisplayName(doc.user);
       const ftpDeviceName = doc.ftpDeviceName || null;
       const existing = sourceMap.get(srcKey);
       if (!existing) {
@@ -236,6 +238,7 @@ export function buildConciliationGroupItems(
     let validatedCount = 0;
     let latestValidatedMs = -1;
     let latestValidatedAt: string | null = null;
+    let latestValidatorLabel: string | null = null;
     let warningsCount = 0;
     let hasDuplicateWarning = false;
 
@@ -247,6 +250,7 @@ export function buildConciliationGroupItems(
           if (!Number.isNaN(dt.getTime()) && dt.getTime() > latestValidatedMs) {
             latestValidatedMs = dt.getTime();
             latestValidatedAt = dt.toISOString();
+            latestValidatorLabel = formatUserDisplayName(doc.validatedBy);
           }
         }
       }
@@ -279,6 +283,7 @@ export function buildConciliationGroupItems(
       totalCount: sortedDocs.length,
       allValidated: sortedDocs.length > 0 && validatedCount === sortedDocs.length,
       latestValidatedAt,
+      latestValidatorLabel,
       warningsCount,
       hasDuplicateWarning,
       sources: Array.from(sourceMap.values()),

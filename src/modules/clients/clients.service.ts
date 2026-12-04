@@ -32,7 +32,10 @@ import {
   computePurchaseCircuits,
 } from '../documents/helpers/purchase-circuit.helper';
 import { buildConciliationGroupItems } from '../documents/helpers/conciliation-group.helper';
-import { Users } from '../users/users.model';
+import {
+  buildDocumentUploaderInclude,
+  buildDocumentValidatorInclude,
+} from '../documents/helpers/document-user-includes.helper';
 import { computeClientAccountStatement } from './helpers/client-account-statement.helper';
 import { selectDocumentsToLink } from './helpers/counterparty-document-linking.helper';
 import { AuditService } from '../audit/audit.service';
@@ -332,9 +335,12 @@ export class ClientsService {
         'source',
         'paymentStatus',
         'summary',
+        'validatedByUserId',
+        'validatedAt',
         'createdAt',
         'updatedAt',
       ],
+      include: [buildDocumentValidatorInclude()],
       order: [['createdAt', 'DESC']],
     });
 
@@ -667,11 +673,8 @@ export class ClientsService {
     const allCompanyDocs = await this.documentModel.findAll({
       where: { companyId: scopedCompanyId },
       include: [
-        {
-          model: Users,
-          attributes: ['id', 'name', 'lastName', 'username', 'email'],
-          required: false,
-        },
+        buildDocumentUploaderInclude(),
+        buildDocumentValidatorInclude(),
       ],
       order: [['createdAt', 'DESC']],
     });

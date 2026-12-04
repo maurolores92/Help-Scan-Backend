@@ -444,6 +444,14 @@ export class Document extends Model {
   })
   declare validatedByUserId: number | null;
 
+  /** Usuario que validó (o rechazó) el comprobante. */
+  @BelongsTo(() => Users, {
+    foreignKey: 'validatedByUserId',
+    as: 'validatedBy',
+    constraints: false,
+  })
+  declare validatedBy: Users | null;
+
   @Column({
     type: DataType.DATE,
     allowNull: true,
