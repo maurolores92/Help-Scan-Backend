@@ -1,6 +1,6 @@
 import { Test, TestingModule } from '@nestjs/testing';
 import { getModelToken } from '@nestjs/sequelize';
-import { UnauthorizedException } from '@nestjs/common';
+import { ForbiddenException, UnauthorizedException } from '@nestjs/common';
 import * as os from 'os';
 import * as path from 'path';
 import { existsSync, rmSync, writeFileSync } from 'fs';
@@ -150,11 +150,12 @@ describe('FtpDevicesService (HP E52645 / SFTPGo)', () => {
   it('crea equipo HP E52645 con clave cifrada, oculta hash en device y sincroniza SFTPGo', async () => {
     const result = await service.create(
       {
+        companyId: 5,
         deviceName: 'HP E52645 Contabilidad',
         protocol: FtpProtocol.SFTP,
         allowedIps: ['190.12.34.56'],
       },
-      { id: 7, companyId: 5, role: 'company_admin' },
+      { id: 1, role: 'superadmin' },
     );
 
     expect(result.credentials.password.length).toBeGreaterThanOrEqual(16);
@@ -178,14 +179,31 @@ describe('FtpDevicesService (HP E52645 / SFTPGo)', () => {
     });
 
     const creds = await service.getCredentials(11, {
-      id: 7,
-      companyId: 5,
-      role: 'company_admin',
+      id: 1,
+      role: 'superadmin',
     });
 
     expect(creds.password).toBe('SuperClaveHP#99');
     expect(creds.port).toBe(2222);
     expect(auditServiceMock.log).toHaveBeenCalled();
+  });
+
+  it('rechaza create y getCredentials cuando el usuario no es Super Administrador', async () => {
+    const tenantAdmin = { id: 7, companyId: 5, role: 'company_admin' };
+
+    await expect(
+      service.create(
+        {
+          deviceName: 'HP E52645 No Autorizado',
+          protocol: FtpProtocol.SFTP,
+        },
+        tenantAdmin,
+      ),
+    ).rejects.toThrow(ForbiddenException);
+
+    await expect(service.getCredentials(11, tenantAdmin)).rejects.toThrow(
+      ForbiddenException,
+    );
   });
 
   it('rechaza webhook SFTPGo si el token secreto es inválido o está ausente', async () => {

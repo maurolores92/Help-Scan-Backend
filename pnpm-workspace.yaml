@@ -6,3 +6,8 @@ allowBuilds:
   bcrypt: true
   '@whiskeysockets/baileys': true
   protobufjs: true
+overrides:
+  engine.io: '>=6.6.12'
+  ws: '>=8.23.0'
+  cross-spawn: '>=7.1.1'
+  terser: '>=5.51.3'
