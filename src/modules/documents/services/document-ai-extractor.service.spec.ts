@@ -1,11 +1,13 @@
-import pdfParse = require('pdf-parse');
+import { parsePdfBuffer } from '../helpers/pdf-parse.helper';
 import { DocumentAiExtractorService } from './document-ai-extractor.service';
 
-jest.mock('pdf-parse', () => jest.fn());
+jest.mock('../helpers/pdf-parse.helper', () => ({
+  parsePdfBuffer: jest.fn(),
+}));
 
 describe('DocumentAiExtractorService', () => {
   let service: DocumentAiExtractorService;
-  const mockedPdfParse = pdfParse as unknown as jest.Mock;
+  const mockedPdfParse = parsePdfBuffer as unknown as jest.Mock;
   const originalApiKey = process.env.GEMINI_API_KEY;
   const originalOcrUrl = process.env.OCR_SERVICE_URL;
   const originalFetch = global.fetch;

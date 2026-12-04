@@ -1,6 +1,5 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
-import * as webpush from 'web-push';
 import { PushSubscription } from '../push-subscription.model';
 import { SavePushSubscriptionDto } from '../dto/push-subscription.dto';
 
@@ -23,20 +22,30 @@ export class PushNotificationsService implements OnModuleInit {
   private vapidPublicKey: string;
   private vapidPrivateKey: string;
   private vapidSubject: string;
+  private webPushModulePromise: Promise<typeof import('web-push')> | null =
+    null;
 
   constructor(
     @InjectModel(PushSubscription)
     private readonly pushSubModel: typeof PushSubscription,
   ) {}
 
-  onModuleInit() {
-    this.initVapidKeys();
+  private getWebPush(): Promise<typeof import('web-push')> {
+    if (!this.webPushModulePromise) {
+      this.webPushModulePromise = import('web-push');
+    }
+    return this.webPushModulePromise;
+  }
+
+  async onModuleInit() {
+    await this.initVapidKeys();
   }
 
   /**
    * Inicializa las claves criptográficas VAPID para la firma ECDH de mensajes push.
    */
-  private initVapidKeys() {
+  private async initVapidKeys() {
+    const webpush = await this.getWebPush();
     const envPublic = process.env.VAPID_PUBLIC_KEY;
     const envPrivate = process.env.VAPID_PRIVATE_KEY;
     const envSubject =
@@ -163,6 +172,7 @@ export class PushNotificationsService implements OnModuleInit {
         tag: payload.tag || 'helpcopies-notification',
       });
 
+      const webpush = await this.getWebPush();
       let delivered = 0;
 
       for (const sub of subscriptions) {

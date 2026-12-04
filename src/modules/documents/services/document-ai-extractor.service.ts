@@ -1,7 +1,7 @@
 import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
 import { readFileSync } from 'fs';
 import { readDecryptedVaultFile } from '../../../common/utils/vault-crypto.util';
-import pdfParse = require('pdf-parse');
+import { parsePdfBuffer } from '../helpers/pdf-parse.helper';
 import {
   extractUniversalHeuristicsFromText,
   refineArcaDocumentType,
@@ -345,7 +345,7 @@ export class DocumentAiExtractorService implements OnModuleInit {
     buffer: Buffer,
   ): Promise<{ nativeText: string; pageCount: number }> {
     try {
-      const parsed = await pdfParse(buffer);
+      const parsed = await parsePdfBuffer(buffer);
       return {
         nativeText: (parsed?.text || '').trim(),
         pageCount: Number(parsed?.numpages || 1),

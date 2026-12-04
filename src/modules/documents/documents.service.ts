@@ -62,7 +62,7 @@ import { DocumentProcessingQueueService } from './services/document-processing-q
 import { DocumentUploadQueueService } from './services/document-upload-queue.service';
 import { TenantInboxWatcherService } from './services/tenant-inbox-watcher.service';
 import { isPlatformSuperAdmin } from '../../common/utils/tenant-scope.util';
-import pdfParse = require('pdf-parse');
+import { parsePdfBuffer } from './helpers/pdf-parse.helper';
 
 @Injectable()
 export class DocumentsService {
@@ -146,7 +146,7 @@ export class DocumentsService {
       async () => {
         let pageCount = 1;
         try {
-          const parsed = await pdfParse(file.buffer);
+          const parsed = await parsePdfBuffer(file.buffer);
           pageCount = Math.max(1, Number(parsed?.numpages || 1));
         } catch {
           pageCount = 1;
@@ -327,7 +327,7 @@ export class DocumentsService {
 
         let pageCount = 1;
         try {
-          const parsed = await pdfParse(params.buffer);
+          const parsed = await parsePdfBuffer(params.buffer);
           pageCount = Math.max(1, Number(parsed?.numpages || 1));
         } catch {
           pageCount = 1;

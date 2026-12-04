@@ -5,7 +5,7 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
-import * as chokidar from 'chokidar';
+import type { FSWatcher } from 'chokidar';
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'fs';
 import { basename, extname, join } from 'path';
 import { Company } from '../../companies/company.model';
@@ -27,7 +27,7 @@ import {
   moveInboxFileToQuarantine,
   moveInboxFileToVault,
 } from '../helpers/document-storage.helper';
-import pdfParse = require('pdf-parse');
+import { parsePdfBuffer } from '../helpers/pdf-parse.helper';
 
 export interface InboxSyncSummary {
   syncedCount: number;
@@ -58,7 +58,7 @@ export class TenantInboxWatcherService
   implements OnApplicationBootstrap, OnModuleDestroy
 {
   private readonly logger = new Logger(TenantInboxWatcherService.name);
-  private watcher: chokidar.FSWatcher | null = null;
+  private watcher: FSWatcher | null = null;
   private pollIntervalHandle: ReturnType<typeof setInterval> | null = null;
   private isPollingSweepRunning = false;
   private readonly watchedCompanyIds = new Set<number>();
@@ -92,6 +92,7 @@ export class TenantInboxWatcherService
         this.watchedCompanyIds.add(comp.id);
       }
 
+      const chokidar = await import('chokidar');
       this.watcher = chokidar.watch(tenancyRoot, {
         persistent: true,
         ignoreInitial: false,
@@ -394,7 +395,7 @@ export class TenantInboxWatcherService
 
           let pageCount = 1;
           try {
-            const parsed = await pdfParse(fileBuffer);
+            const parsed = await parsePdfBuffer(fileBuffer);
             pageCount = Math.max(1, Number(parsed?.numpages || 1));
           } catch {
             pageCount = 1;
