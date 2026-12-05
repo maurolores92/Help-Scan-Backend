@@ -1,3 +1,6 @@
+import { isIP } from 'net';
+import { isCloudflareIp } from './cloudflare-ip-ranges';
+
 const SENSITIVE_KEY_FRAGMENTS = [
   'password',
   'passwd',
@@ -105,11 +108,62 @@ function parseForwardedHeader(raw: unknown): string[] {
   return ips;
 }
 
+export interface ResolvedClientIp {
+  ip: string;
+  /** true solo si el salto público más cercano es Cloudflare (sus headers cf-* son confiables). */
+  viaCloudflare: boolean;
+}
+
 /**
- * Extrae la IP real del cliente respetando proxies inversos (Cloudflare / Nginx / X-Forwarded-For),
- * priorizando siempre direcciones IP públicas y descartando IPs de routers/proxies internos.
+ * Resuelve la IP real del cliente sin confiar en headers que el propio cliente puede falsificar.
+ *
+ * Recorre la cadena `X-Forwarded-For` + IP de la conexión desde el final (lo que agregaron
+ * nuestros proxies: Traefik, nginx, red Docker) salteando IPs internas. El primer salto público es
+ * quien llegó al servidor:
+ * - si es Cloudflare → se usa `cf-connecting-ip` (Cloudflare lo reescribe siempre);
+ * - si no → ese salto ES el cliente; `cf-connecting-ip` / `x-real-ip` / el inicio de
+ *   `X-Forwarded-For` se ignoran porque pueden venir inventados.
+ * Sin salto público (tráfico interno de la red Docker) se mantiene el criterio anterior.
  */
+export function resolveClientIp(req: any): ResolvedClientIp {
+  const headers = req?.headers || {};
+  const chain = [
+    ...splitHeaderValues(headers['x-forwarded-for']),
+    ...(typeof req?.socket?.remoteAddress === 'string'
+      ? [req.socket.remoteAddress]
+      : []),
+  ].map((entry) => normalizeIpAddress(entry));
+
+  for (let i = chain.length - 1; i >= 0; i--) {
+    const hop = chain[i];
+    if (isIP(hop) === 0 || isPrivateOrLocalIp(hop)) continue;
+    if (!isCloudflareIp(hop)) return { ip: hop, viaCloudflare: false };
+
+    const cfIp = splitHeaderValues(headers['cf-connecting-ip'])
+      .map((entry) => normalizeIpAddress(entry))
+      .find((entry) => isIP(entry) !== 0);
+    if (cfIp) return { ip: cfIp, viaCloudflare: true };
+    // Sin cf-connecting-ip: Cloudflare agrega al cliente justo antes de su propio salto.
+    const previous = chain
+      .slice(0, i)
+      .reverse()
+      .find((entry) => isIP(entry) !== 0 && !isPrivateOrLocalIp(entry));
+    return { ip: previous || hop, viaCloudflare: true };
+  }
+
+  return { ip: extractClientIpFromHeaders(req), viaCloudflare: false };
+}
+
+/** IP real del cliente (ver `resolveClientIp`). */
 export function extractClientIp(req: any): string {
+  return resolveClientIp(req).ip;
+}
+
+/**
+ * Criterio anterior (primer IP pública entre headers de proxy). Solo se usa cuando ningún salto
+ * de la conexión es público, es decir, tráfico interno que no pasó por Traefik.
+ */
+function extractClientIpFromHeaders(req: any): string {
   const headers = req?.headers || {};
   const candidates: string[] = [
     ...splitHeaderValues(headers['cf-connecting-ip']),
@@ -120,7 +174,9 @@ export function extractClientIp(req: any): string {
     ...parseForwardedHeader(headers['forwarded']),
     ...(Array.isArray(req?.ips) ? req.ips : []),
     ...(typeof req?.ip === 'string' ? [req.ip] : []),
-    ...(typeof req?.socket?.remoteAddress === 'string' ? [req.socket.remoteAddress] : []),
+    ...(typeof req?.socket?.remoteAddress === 'string'
+      ? [req.socket.remoteAddress]
+      : []),
     ...(typeof req?.connection?.remoteAddress === 'string'
       ? [req.connection.remoteAddress]
       : []),
@@ -149,7 +205,11 @@ export function parseUserAgentSummary(userAgent?: string | null): {
 } {
   const ua = String(userAgent || '').trim();
   if (!ua) {
-    return { browser: 'Desconocido', os: 'Desconocido', deviceType: 'Desconocido' };
+    return {
+      browser: 'Desconocido',
+      os: 'Desconocido',
+      deviceType: 'Desconocido',
+    };
   }
 
   let browser = 'Otro';
@@ -160,7 +220,8 @@ export function parseUserAgentSummary(userAgent?: string | null): {
   else if (/Safari\//i.test(ua) && !/Chrome\//i.test(ua)) browser = 'Safari';
   else if (/PostmanRuntime/i.test(ua)) browser = 'Postman';
   else if (/curl\//i.test(ua)) browser = 'cURL';
-  else if (/node|axios|undici|python/i.test(ua)) browser = 'Cliente API / Script';
+  else if (/node|axios|undici|python/i.test(ua))
+    browser = 'Cliente API / Script';
 
   let os = 'Otro';
   if (/Windows NT/i.test(ua)) os = 'Windows';
@@ -197,7 +258,9 @@ export function sanitizeSecurityPayload(value: any, depth = 0): any {
   }
 
   if (Array.isArray(value)) {
-    return value.slice(0, 20).map((item) => sanitizeSecurityPayload(item, depth + 1));
+    return value
+      .slice(0, 20)
+      .map((item) => sanitizeSecurityPayload(item, depth + 1));
   }
 
   const output: Record<string, any> = {};
@@ -226,7 +289,10 @@ export function sanitizeSecurityDetails(
   stack?: string | null,
   extra?: { role?: string | null },
 ): string | null {
-  const cleanText = (input?: string | null, maxLen = 2000): string | undefined => {
+  const cleanText = (
+    input?: string | null,
+    maxLen = 2000,
+  ): string | undefined => {
     if (!input) return undefined;
     let text = String(input).trim();
     if (!text) return undefined;

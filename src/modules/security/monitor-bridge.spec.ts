@@ -14,6 +14,7 @@ import {
   extractClientIp,
   isPrivateOrLocalIp,
   normalizeIpAddress,
+  resolveClientIp,
   sanitizeSecurityDetails,
 } from './helpers/security-request.helper';
 import { IS_PUBLIC_KEY } from '../auth/decorators/public.decorator';
@@ -42,7 +43,9 @@ describe('HelpCopies Monitor Bridge (/api/security/* + x-monitor-key)', () => {
 
       delete process.env.MONITOR_BRIDGE_KEY;
       expect(() =>
-        guard.canActivate(makeExecutionContext({ 'x-monitor-key': 'secret-123' })),
+        guard.canActivate(
+          makeExecutionContext({ 'x-monitor-key': 'secret-123' }),
+        ),
       ).toThrow(UnauthorizedException);
 
       process.env.MONITOR_BRIDGE_KEY = 'super-monitor-secret';
@@ -56,11 +59,15 @@ describe('HelpCopies Monitor Bridge (/api/security/* + x-monitor-key)', () => {
       process.env.MONITOR_BRIDGE_KEY = 'super-monitor-secret';
 
       expect(() =>
-        guard.canActivate(makeExecutionContext({ 'x-monitor-key': 'super-monitor-xxxxxx' })),
+        guard.canActivate(
+          makeExecutionContext({ 'x-monitor-key': 'super-monitor-xxxxxx' }),
+        ),
       ).toThrow(ForbiddenException);
 
       expect(
-        guard.canActivate(makeExecutionContext({ 'x-monitor-key': 'super-monitor-secret' })),
+        guard.canActivate(
+          makeExecutionContext({ 'x-monitor-key': 'super-monitor-secret' }),
+        ),
       ).toBe(true);
     });
   });
@@ -97,6 +104,60 @@ describe('HelpCopies Monitor Bridge (/api/security/* + x-monitor-key)', () => {
       expect(parsed.message).not.toContain('eyJhbGciOiJIUzI1NiJ9');
       expect(parsed.message).not.toContain('MiClaveSecreta');
       expect(parsed.stack).not.toContain('abc12345');
+    });
+  });
+
+  describe('IP real del cliente sin confiar en headers falsificables', () => {
+    it('ignora cf-connecting-ip inventado cuando el pedido llega directo (sin Cloudflare)', () => {
+      // Arrange: Traefik agrega la IP real (190.50.10.5) al final de X-Forwarded-For
+      const req = {
+        headers: {
+          'cf-connecting-ip': '8.8.8.8',
+          'x-real-ip': '9.9.9.9',
+          'x-forwarded-for': '1.2.3.4, 190.50.10.5',
+        },
+        socket: { remoteAddress: '::ffff:10.0.1.7' },
+      };
+      // Act
+      const resolved = resolveClientIp(req);
+      // Assert
+      expect(resolved).toEqual({ ip: '190.50.10.5', viaCloudflare: false });
+    });
+
+    it('usa cf-connecting-ip cuando el salto público es un nodo de Cloudflare', () => {
+      const req = {
+        headers: {
+          'cf-connecting-ip': '200.45.10.2',
+          'x-forwarded-for': '200.45.10.2, 172.70.10.20',
+        },
+        socket: { remoteAddress: '10.0.1.7' },
+      };
+      expect(resolveClientIp(req)).toEqual({
+        ip: '200.45.10.2',
+        viaCloudflare: true,
+      });
+    });
+
+    it('con Cloudflare pero sin cf-connecting-ip toma el salto anterior al nodo de Cloudflare', () => {
+      const req = {
+        headers: { 'x-forwarded-for': '200.45.10.2, 2606:4700::1' },
+        socket: { remoteAddress: '10.0.1.7' },
+      };
+      expect(resolveClientIp(req)).toEqual({
+        ip: '200.45.10.2',
+        viaCloudflare: true,
+      });
+    });
+
+    it('si la conexión directa es pública, ignora todos los headers', () => {
+      const req = {
+        headers: {
+          'cf-connecting-ip': '8.8.8.8',
+          'x-forwarded-for': '8.8.4.4',
+        },
+        socket: { remoteAddress: '181.10.20.30' },
+      };
+      expect(extractClientIp(req)).toBe('181.10.20.30');
     });
   });
 
@@ -168,7 +229,10 @@ describe('HelpCopies Monitor Bridge (/api/security/* + x-monitor-key)', () => {
       const next = jest.fn();
       middleware.use(
         {
-          headers: { 'cf-connecting-ip': '200.45.10.2', 'user-agent': 'Chrome' },
+          headers: {
+            'cf-connecting-ip': '200.45.10.2',
+            'user-agent': 'Chrome',
+          },
           originalUrl: '/api/auth/me',
           method: 'GET',
         } as any,
@@ -248,7 +312,9 @@ describe('HelpCopies Monitor Bridge (/api/security/* + x-monitor-key)', () => {
       ];
 
       const accessLogModelMock: any = {
-        findAndCountAll: jest.fn().mockResolvedValue({ rows: sampleRows, count: 2 }),
+        findAndCountAll: jest
+          .fn()
+          .mockResolvedValue({ rows: sampleRows, count: 2 }),
         findAll: jest.fn().mockResolvedValue(sampleRows),
         count: jest
           .fn()
@@ -336,7 +402,9 @@ describe('HelpCopies Monitor Bridge (/api/security/* + x-monitor-key)', () => {
         }),
       ]);
 
-      const countrySummary = await bridgeNoSql.getCountrySummary({ onlyPublic: 'true' });
+      const countrySummary = await bridgeNoSql.getCountrySummary({
+        onlyPublic: 'true',
+      });
       expect(countrySummary.data).toEqual([
         expect.objectContaining({
           countryCode: 'AR',
@@ -361,7 +429,11 @@ describe('HelpCopies Monitor Bridge (/api/security/* + x-monitor-key)', () => {
 
       const accessLogModelMock: any = {
         create: jest.fn().mockResolvedValue({ id: 505 }),
-        findAll: jest.fn().mockImplementation(async ({ offset = 0 }: any) => storedRows.slice(offset)),
+        findAll: jest
+          .fn()
+          .mockImplementation(async ({ offset = 0 }: any) =>
+            storedRows.slice(offset),
+          ),
         destroy: jest.fn().mockResolvedValue(4),
       };
 
@@ -384,7 +456,8 @@ describe('HelpCopies Monitor Bridge (/api/security/* + x-monitor-key)', () => {
       expect(accessLogModelMock.findAll).toHaveBeenCalledWith(
         expect.objectContaining({ offset: 500 }),
       );
-      const destroyedWhere = accessLogModelMock.destroy.mock.calls[0][0].where.id;
+      const destroyedWhere =
+        accessLogModelMock.destroy.mock.calls[0][0].where.id;
       const destroyedIds = Object.getOwnPropertySymbols(destroyedWhere).map(
         (sym) => destroyedWhere[sym],
       )[0];
