@@ -401,6 +401,7 @@ export class SecurityService implements OnModuleInit, OnModuleDestroy {
         statusCode: loginStatusCode,
         usernameAttempted: params.usernameAttempted || null,
         message: params.failureReason || params.eventType,
+        role: typeof params.userRole === 'string' ? params.userRole : null,
       });
 
       await this.enforceLoginEventCap();
@@ -749,8 +750,9 @@ export class SecurityService implements OnModuleInit, OnModuleDestroy {
   async toggleIpBlock(
     rawIp: string,
     dto: ToggleIpBlockDto,
-    actorUserId: number,
+    actorUserId: number | null,
     requesterIp?: string,
+    actorName?: string,
   ) {
     const ip = normalizeIpAddress(rawIp);
     if (dto.blocked && isPrivateOrLocalIp(ip)) {
@@ -798,7 +800,8 @@ export class SecurityService implements OnModuleInit, OnModuleDestroy {
       action: AuditAction.STATUS_CHANGE,
       entity: 'SecurityIpIntelligence',
       entityId: record.id,
-      userId: actorUserId,
+      userId: actorUserId ?? undefined,
+      ...(actorName ? { userName: actorName } : {}),
       ipAddress: requesterIp,
       payload: {
         ipAddress: ip,

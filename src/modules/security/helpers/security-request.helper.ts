@@ -224,6 +224,7 @@ const SENSITIVE_TEXT_PATTERNS: RegExp[] = [
 export function sanitizeSecurityDetails(
   message?: string | null,
   stack?: string | null,
+  extra?: { role?: string | null },
 ): string | null {
   const cleanText = (input?: string | null, maxLen = 2000): string | undefined => {
     if (!input) return undefined;
@@ -239,8 +240,10 @@ export function sanitizeSecurityDetails(
   const safeStack = cleanText(stack, 6000);
   if (!safeMessage && !safeStack) return null;
 
+  const safeRole = cleanText(extra?.role, 50);
   return JSON.stringify({
     message: safeMessage || '',
     ...(safeStack ? { stack: safeStack } : {}),
+    ...(safeRole ? { role: safeRole } : {}),
   });
 }

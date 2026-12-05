@@ -7,7 +7,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 
 export class QuerySecurityIpsDto {
   @IsOptional()
@@ -166,6 +166,19 @@ export class QueryAccessLogsDto {
   @IsOptional()
   @IsString()
   search?: string;
+
+  /** Cursor del monitor: solo devuelve registros con id mayor, en orden ascendente. */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  sinceId?: number;
+
+  /** Omite el resumen de 24 h (lecturas incrementales del monitor). */
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true' || value === '1')
+  @IsBoolean()
+  skipSummary?: boolean;
 }
 
 export class QueryBridgeSummaryDto {

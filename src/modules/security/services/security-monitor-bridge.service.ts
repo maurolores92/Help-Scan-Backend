@@ -17,6 +17,16 @@ import {
   pruneExcessSecurityLogRows,
   resolveMaxSecurityLogRows,
 } from '../helpers/security-log-retention.helper';
+import {
+  buildAccessLogsOrder,
+  buildAccessLogsWhere,
+  hasCursor,
+  mapAccessLogRow,
+} from '../helpers/security-access-log-query.helper';
+import {
+  AccessLogSummary,
+  fetchAccessLogSummary,
+} from '../helpers/security-access-log-summary.helper';
 
 export interface RecordAccessLogParams {
   source: string;
@@ -29,6 +39,8 @@ export interface RecordAccessLogParams {
   usernameAttempted?: string | null;
   message?: string | null;
   stackTrace?: string | null;
+  /** Rol del usuario autenticado (slug); el monitor lo usa para detectar logins privilegiados. */
+  role?: string | null;
 }
 
 const DEFAULT_RETENTION_DAYS = 60;
@@ -120,7 +132,9 @@ export class SecurityMonitorBridgeService implements OnModuleInit {
         usernameAttempted: params.usernameAttempted
           ? String(params.usernameAttempted).slice(0, 150)
           : null,
-        details: sanitizeSecurityDetails(params.message, params.stackTrace),
+        details: sanitizeSecurityDetails(params.message, params.stackTrace, {
+          role: params.role,
+        }),
       } as never);
 
       await this.enforceAccessLogCap();
@@ -165,170 +179,27 @@ export class SecurityMonitorBridgeService implements OnModuleInit {
   async getAccessLogs(query: QueryAccessLogsDto) {
     const page = Math.max(0, Number(query.page ?? 0) || 0);
     const pageSize = Math.min(200, Math.max(1, Number(query.pageSize ?? 25) || 25));
-    const offset = page * pageSize;
+    const offset = hasCursor(query) ? 0 : page * pageSize;
 
-    const where: any = {};
-    const andConditions: any[] = [];
-
-    if (query.onlyPublic === 'true') {
-      where.isPrivateIp = false;
-    }
-
-    const statusGroup = String(query.statusGroup || '').trim().toUpperCase();
-    if (statusGroup === 'ERRORS') {
-      andConditions.push({
-        [Op.or]: [{ statusCode: { [Op.gte]: 400 } }, { statusCode: 0 }],
-      });
-    } else if (statusGroup === '5XX') {
-      andConditions.push({
-        [Op.or]: [{ statusCode: { [Op.gte]: 500 } }, { statusCode: 0 }],
-      });
-    } else if (statusGroup === '4XX') {
-      andConditions.push({
-        statusCode: { [Op.gte]: 400, [Op.lt]: 500 },
-      });
-    }
-
-    if (query.countryCode && query.countryCode.trim()) {
-      where.countryCode = query.countryCode.trim().toUpperCase();
-    }
-
-    if (query.search && query.search.trim()) {
-      const term = `%${query.search.trim()}%`;
-      andConditions.push({
-        [Op.or]: [
-          { ipAddress: { [Op.iLike]: term } },
-          { path: { [Op.iLike]: term } },
-          { usernameAttempted: { [Op.iLike]: term } },
-          { details: { [Op.iLike]: term } },
-          { countryName: { [Op.iLike]: term } },
-          { ispOrg: { [Op.iLike]: term } },
-        ],
-      });
-    }
-
-    if (andConditions.length > 0) {
-      where[Op.and] = andConditions;
-    }
-
-    const since24h = new Date(Date.now() - 24 * 60 * 60 * 1000);
-
-    const [
-      { rows, count },
-      uniquePublicIps24h,
-      uniqueCountries24h,
-      failedLogins24h,
-      frontendVisits24h,
-      apiRejected24h,
-      errors4xx24h,
-      errors5xx24h,
-      dbStats,
-    ] = await Promise.all([
+    const [{ rows, count }, summary] = await Promise.all([
       this.accessLogModel.findAndCountAll({
-        where,
-        order: [
-          ['createdAt', 'DESC'],
-          ['id', 'DESC'],
-        ],
+        where: buildAccessLogsWhere(query),
+        order: buildAccessLogsOrder(query) as any,
         limit: pageSize,
         offset,
       }),
-      this.accessLogModel.count({
-        where: {
-          createdAt: { [Op.gte]: since24h },
-          isPrivateIp: false,
-        },
-        distinct: true,
-        col: 'ipAddress',
-      }),
-      this.accessLogModel.count({
-        where: {
-          createdAt: { [Op.gte]: since24h },
-          isPrivateIp: false,
-          countryCode: { [Op.and]: [{ [Op.ne]: null }, { [Op.ne]: 'LOCAL' }] },
-        },
-        distinct: true,
-        col: 'countryCode',
-      }),
-      this.accessLogModel.count({
-        where: {
-          createdAt: { [Op.gte]: since24h },
-          eventType: 'LOGIN_FAILED',
-        },
-      }),
-      this.accessLogModel.count({
-        where: {
-          createdAt: { [Op.gte]: since24h },
-          eventType: 'FRONTEND_VISIT',
-        },
-      }),
-      this.accessLogModel.count({
-        where: {
-          createdAt: { [Op.gte]: since24h },
-          [Op.or]: [
-            { statusCode: { [Op.in]: [401, 403] } },
-            {
-              eventType: {
-                [Op.in]: [
-                  'API_REJECTED',
-                  'LOGIN_BLOCKED_ACTIVE_SESSION',
-                  'SESSION_REVOKED',
-                ],
-              },
-            },
-          ],
-        },
-      }),
-      this.accessLogModel.count({
-        where: {
-          createdAt: { [Op.gte]: since24h },
-          statusCode: { [Op.gte]: 400, [Op.lt]: 500 },
-        },
-      }),
-      this.accessLogModel.count({
-        where: {
-          createdAt: { [Op.gte]: since24h },
-          [Op.or]: [{ statusCode: { [Op.gte]: 500 } }, { statusCode: 0 }],
-        },
-      }),
-      this.getActiveDbConnectionStats(),
+      query.skipSummary
+        ? Promise.resolve(null)
+        : fetchAccessLogSummary(this.accessLogModel, () =>
+            this.getActiveDbConnectionStats(),
+          ),
     ]);
 
+    // Con skipSummary el campo queda undefined y no se serializa en la respuesta.
     return {
-      data: rows.map((row: any) => ({
-        id: Number(row.id),
-        source: row.source,
-        eventType: row.eventType,
-        ipAddress: row.ipAddress,
-        isPrivateIp: Boolean(row.isPrivateIp),
-        countryCode: row.countryCode ?? null,
-        countryName: row.countryName ?? null,
-        region: row.region ?? null,
-        city: row.city ?? null,
-        ispOrg: row.ispOrg ?? null,
-        userAgent: row.userAgent ?? null,
-        method: row.method ?? null,
-        path: row.path ?? null,
-        statusCode:
-          row.statusCode !== undefined && row.statusCode !== null
-            ? Number(row.statusCode)
-            : null,
-        usernameAttempted: row.usernameAttempted ?? null,
-        details: row.details ?? null,
-        createdAt: new Date(row.createdAt || Date.now()).toISOString(),
-      })),
+      data: rows.map(mapAccessLogRow),
       total: Number(count || 0),
-      summary: {
-        uniquePublicIps24h: Number(uniquePublicIps24h || 0),
-        uniqueCountries24h: Number(uniqueCountries24h || 0),
-        failedLogins24h: Number(failedLogins24h || 0),
-        frontendVisits24h: Number(frontendVisits24h || 0),
-        apiRejected24h: Number(apiRejected24h || 0),
-        errors4xx24h: Number(errors4xx24h || 0),
-        errors5xx24h: Number(errors5xx24h || 0),
-        activeDbConnections: dbStats.activeDbConnections,
-        publicDbConnections: dbStats.publicDbConnections,
-      },
+      summary: (summary ?? undefined) as AccessLogSummary,
     };
   }
 

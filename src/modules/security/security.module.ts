@@ -11,6 +11,9 @@ import { SecurityMonitorBridgeService } from './services/security-monitor-bridge
 import { SecurityTrafficMiddleware } from './middleware/security-traffic.middleware';
 import { MonitorBridgeGuard } from './guards/monitor-bridge.guard';
 import { SecurityController } from './security.controller';
+import { SecurityIpBlockBridgeController } from './security-ip-block-bridge.controller';
+import { SecurityIpBlockBridgeService } from './services/security-ip-block-bridge.service';
+import { SecurityPermissionDenialRecorder } from './services/security-permission-denial.recorder';
 import { AuditModule } from '../audit/audit.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 
@@ -26,11 +29,13 @@ import { NotificationsModule } from '../notifications/notifications.module';
     AuditModule,
     NotificationsModule,
   ],
-  controllers: [SecurityController],
+  controllers: [SecurityController, SecurityIpBlockBridgeController],
   providers: [
     GeoIpService,
     SecurityService,
     SecurityMonitorBridgeService,
+    SecurityIpBlockBridgeService,
+    SecurityPermissionDenialRecorder,
     SecurityTrafficMiddleware,
     MonitorBridgeGuard,
   ],
