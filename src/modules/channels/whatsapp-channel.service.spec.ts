@@ -467,7 +467,7 @@ describe('WhatsappChannelService (QR Baileys)', () => {
     expect(baileysService.sendTextMessage).toHaveBeenCalledWith(
       8,
       '120363999@g.us',
-      '📥 Documento recibido en HelpScan',
+      '📥 Documento recibido en HelpScan Admin',
     );
 
     // 3. Ejecutar post-process hook al indexar -> notifica indexado al mismo grupo
@@ -480,7 +480,7 @@ describe('WhatsappChannelService (QR Baileys)', () => {
     expect(baileysService.sendTextMessage).toHaveBeenCalledWith(
       8,
       '120363999@g.us',
-      '✅ Documento indexado en HelpScan',
+      '✅ Documento indexado en HelpScan Admin',
     );
 
     // 4. Si se apagan los switches, no envía más mensajes salientes

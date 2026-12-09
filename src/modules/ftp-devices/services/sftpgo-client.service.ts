@@ -224,7 +224,7 @@ export class SftpGoClientService implements OnModuleInit {
         max_sessions: 4,
         quota_size: 0,
         quota_files: 0,
-        description: `Help Scan | Company #${device.companyId} | ${device.deviceName}`,
+        description: `HelpScan Admin | Company #${device.companyId} | ${device.deviceName}`,
       };
 
       if (plainPassword) {

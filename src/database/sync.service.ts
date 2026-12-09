@@ -52,7 +52,7 @@ export class SyncService implements OnModuleInit {
 
     if (isForceSync) {
       this.logger.warn(
-        'DB_FORCE_SYNC=true: Eliminando tablas para recrear esquemas limpios de HC-SCAN...',
+        'DB_FORCE_SYNC=true: Eliminando tablas para recrear esquemas limpios de HelpScan Admin...',
       );
       for (const modelName of [...syncOrder].reverse()) {
         const model = models[modelName];
@@ -64,7 +64,7 @@ export class SyncService implements OnModuleInit {
       }
     }
 
-    this.logger.log('Sincronizando modelos de HC-SCAN...');
+    this.logger.log('Sincronizando modelos de HelpScan Admin...');
     for (const modelName of syncOrder) {
       const model = models[modelName];
       if (model) {
@@ -82,7 +82,7 @@ export class SyncService implements OnModuleInit {
 
     try {
       await this.seedService.seedAll();
-      this.logger.log('Semillas de HC-SCAN sincronizadas exitosamente.');
+      this.logger.log('Semillas de HelpScan Admin sincronizadas exitosamente.');
     } catch (error: any) {
       this.logger.error('Error al ejecutar semillas iniciales:', error.message);
     }
@@ -91,7 +91,7 @@ export class SyncService implements OnModuleInit {
     await this.provisionTenantStorageDirectories();
 
     this.logger.log(
-      '🚀 Base de datos HC-SCAN sincronizada y lista para operar.',
+      '🚀 Base de datos HelpScan Admin sincronizada y lista para operar.',
     );
   }
 

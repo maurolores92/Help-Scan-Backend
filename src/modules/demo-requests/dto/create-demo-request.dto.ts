@@ -8,7 +8,7 @@ import {
 } from 'class-validator';
 
 /**
- * Payload público para solicitar una demostración de Help Scan desde la web landing.
+ * Payload público para solicitar una demostración de HelpScan Admin desde la web landing.
  */
 export class CreateDemoRequestDto {
   @IsString()

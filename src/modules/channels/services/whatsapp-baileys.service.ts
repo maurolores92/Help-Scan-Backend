@@ -288,7 +288,7 @@ export class WhatsappBaileysService
         ...(waVersion ? { version: waVersion } : {}),
         auth: state,
         logger: pino({ level: 'silent' }),
-        browser: Browsers.ubuntu('HC-Scan'),
+        browser: Browsers.ubuntu('HelpScan Admin'),
         printQRInTerminal: false,
         syncFullHistory: false,
         markOnlineOnConnect: false,

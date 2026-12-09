@@ -389,7 +389,7 @@ export class SeedService {
 
     return {
       success: true,
-      message: 'Seeds de HC-SCAN ejecutados exitosamente',
+      message: 'Seeds de HelpScan Admin ejecutados exitosamente',
     };
   }
 

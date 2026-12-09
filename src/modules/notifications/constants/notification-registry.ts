@@ -1,5 +1,5 @@
 /**
- * Catálogo Canónico de Notificaciones de HC-SCAN (Helpcopies Scan).
+ * Catálogo Canónico de Notificaciones de HelpScan Admin.
  * Fuente única de verdad para tipos, metadatos y destinatarios.
  */
 
@@ -165,7 +165,7 @@ export const NOTIFICATION_REGISTRY: Record<string, NotificationDefinition> = {
     key: 'system.company_created',
     category: NotificationCategory.COMPANIES,
     label: 'Nueva compañía creada',
-    description: 'Cuando se da de alta una nueva organización en HC-SCAN',
+    description: 'Cuando se da de alta una nueva organización en HelpScan Admin',
     icon: 'tabler:building',
     emoji: '🏢',
     defaultInApp: true,

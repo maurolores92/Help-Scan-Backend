@@ -606,7 +606,7 @@ export class TelegramChannelService
           botToken,
           chatId,
           [
-            `👋 *Bienvenido a HC-SCAN (${company.name})*`,
+            `👋 *Bienvenido a HelpScan Admin (${company.name})*`,
             ``,
             `Enviá un archivo *PDF* o una *foto de factura/remito/ticket* por este chat para digitalizarlo automáticamente con OCR e IA.`,
             ``,

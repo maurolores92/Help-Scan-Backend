@@ -50,7 +50,7 @@ export class DemoRequestsService {
     const secure = port === 465 ? true : port === 587 ? false : secureEnv === 'true';
     const user = (process.env.SMTP_USER || '').trim();
     const pass = (process.env.SMTP_PASS || '').trim();
-    const fromName = (process.env.SMTP_FROM_NAME || 'Help Scan Web').trim();
+    const fromName = (process.env.SMTP_FROM_NAME || 'HelpScan Admin').trim();
     const fromEmail = (process.env.SMTP_FROM_EMAIL || user).trim();
     const toEmail = (process.env.DEMO_REQUEST_TO_EMAIL || '').trim();
 
@@ -283,7 +283,7 @@ export class DemoRequestsService {
   private buildTextBody(dto: CreateDemoRequestDto): string {
     const managementSystem = dto.managementSystem || dto.scannersCount || 'No especificado';
     const lines = [
-      'Nueva solicitud de demostración - Help Scan (HelpCopies SRL)',
+      'Nueva solicitud de demostración - HelpScan Admin (HelpCopies SRL)',
       '================================================================',
       dto.selectedDemo ? `Demo de interés: ${dto.selectedDemo}` : null,
       `Nombre y Apellido: ${dto.fullName}`,
@@ -316,7 +316,7 @@ export class DemoRequestsService {
     return `
       <div style="font-family: Arial, Helvetica, sans-serif; max-width: 620px; margin: 0 auto; border: 1px solid #e2e8f0; border-radius: 12px; overflow: hidden; background-color: #ffffff;">
         <div style="background: linear-gradient(135deg, #32a048 0%, #257a36 100%); padding: 22px 26px; color: #ffffff;">
-          <h2 style="margin: 0; font-size: 20px;">Nueva Solicitud de Demostración — Help Scan</h2>
+          <h2 style="margin: 0; font-size: 20px;">Nueva Solicitud de Demostración — HelpScan Admin</h2>
           <p style="margin: 6px 0 0; font-size: 13px; opacity: 0.92;">Recibida desde la landing web de HelpCopies SRL</p>
         </div>
         <div style="padding: 24px 26px; color: #0f172a;">

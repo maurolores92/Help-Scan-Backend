@@ -6,7 +6,7 @@ export function buildReceiptAckMessage(params: {
   channelName: 'WhatsApp' | 'Telegram';
 }): string {
   return [
-    `📥 *Documento recibido exitosamente — HC-SCAN*`,
+    `📥 *Documento recibido exitosamente — HelpScan Admin*`,
     ``,
     `El archivo *${params.fileName}* (#DOC-${params.documentId}) fue recibido por ${params.channelName}, resguardado de forma segura en su bóveda digital y se encuentra *en proceso de análisis OCR e IA esperando validación*.`,
     ``,
@@ -19,7 +19,7 @@ export function buildDuplicateNoticeMessage(params: {
   documentId: number;
 }): string {
   return [
-    `ℹ️ *Documento ya registrado — HC-SCAN*`,
+    `ℹ️ *Documento ya registrado — HelpScan Admin*`,
     ``,
     `El archivo *${params.fileName}* ya se encontraba almacenado en su bóveda digital (#DOC-${params.documentId}), por lo que no fue necesario volver a procesarlo.`,
   ].join('\n');
@@ -55,7 +55,7 @@ export function buildIngestErrorMessage(params: {
   reason: string;
 }): string {
   return [
-    `⚠️ *No se pudo procesar el documento — HC-SCAN*`,
+    `⚠️ *No se pudo procesar el documento — HelpScan Admin*`,
     ``,
     `• Archivo: *${params.fileName}*`,
     `• Motivo: ${params.reason}`,
@@ -63,13 +63,13 @@ export function buildIngestErrorMessage(params: {
 }
 
 export function buildWhatsappReceivedNotification(): string {
-  return '📥 Documento recibido en HelpScan';
+  return '📥 Documento recibido en HelpScan Admin';
 }
 
 export function buildWhatsappDuplicateNotification(): string {
-  return 'ℹ️ Documento ya registrado en HelpScan';
+  return 'ℹ️ Documento ya registrado en HelpScan Admin';
 }
 
 export function buildWhatsappIndexedNotification(): string {
-  return '✅ Documento indexado en HelpScan';
+  return '✅ Documento indexado en HelpScan Admin';
 }
