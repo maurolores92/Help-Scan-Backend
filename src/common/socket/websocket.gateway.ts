@@ -9,10 +9,11 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { WebsocketService } from './websocket.service';
+import { corsOriginPolicy } from '../utils/cors-origin.policy';
 
 @WebSocketGateway({
   cors: {
-    origin: '*',
+    origin: corsOriginPolicy,
   },
   namespace: '/realtime',
 })

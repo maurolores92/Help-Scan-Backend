@@ -9,6 +9,10 @@ import { ValidationPipe } from '@nestjs/common';
 import helmet from 'helmet';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter';
 import { getUploadsRootPath } from './common/utils/upload-path.util';
+import {
+  corsOriginPolicy,
+  logCorsPolicy,
+} from './common/utils/cors-origin.policy';
 
 async function bootstrap() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, {
@@ -55,8 +59,10 @@ async function bootstrap() {
 
   app.useGlobalFilters(new AllExceptionsFilter());
 
+  // Solo los dominios propios (CORS_ORIGINS / FRONTEND_URL) pueden llamar a la API desde un navegador.
+  logCorsPolicy();
   app.enableCors({
-    origin: true,
+    origin: corsOriginPolicy,
     methods: ['GET', 'HEAD', 'PUT', 'PATCH', 'POST', 'DELETE', 'OPTIONS'],
     allowedHeaders: [
       'Content-Type',

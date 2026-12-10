@@ -11,6 +11,8 @@ overrides:
   ws: '>=8.23.0'
   cross-spawn: '>=7.1.1'
   terser: '>=5.51.3'
+  # Zip Slip (GHSA-c6wh-w8c3-cv3g): exceljs trae unzipper 0.10.x.
+  unzipper: '>=0.12.4'
 # Advertencia peer revisada e inofensiva (revisar al actualizar @nestjs/cli):
 # @nestjs/cli fija @angular-devkit/core 22.2.7, que pide chokidar ^5; el proyecto usa chokidar 6.
 # Solo lo usa el generador de código (nest g), no el build ni la ejecución. Sin overrides.

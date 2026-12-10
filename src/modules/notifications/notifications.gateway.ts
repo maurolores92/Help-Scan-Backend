@@ -12,9 +12,10 @@ import { Logger } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { resolveJwtSecret } from '../../config/env-resolver';
 import { Users } from '../users/users.model';
+import { corsOriginPolicy } from '../../common/utils/cors-origin.policy';
 
 @WebSocketGateway({
-  cors: { origin: true, credentials: true },
+  cors: { origin: corsOriginPolicy, credentials: true },
   namespace: '/notifications',
 })
 export class NotificationsGateway
