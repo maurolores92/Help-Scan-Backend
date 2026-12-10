@@ -24,7 +24,7 @@
     "test:e2e": "node --experimental-vm-modules ./node_modules/jest/bin/jest.js --config ./test/jest-e2e.json"
   },
   "dependencies": {
-    "@nestjs/cache-manager": "^12.0.0",
+    "@nestjs/cache-manager": "^12.0.5",
     "@nestjs/common": "^12.6.3",
     "@nestjs/config": "^12.1.1",
     "@nestjs/core": "^12.6.3",
@@ -35,9 +35,9 @@
     "@nestjs/platform-socket.io": "^12.6.3",
     "@nestjs/schedule": "^12.0.4",
     "@nestjs/sequelize": "^12.0.1",
-    "@nestjs/throttler": "^6.7.1",
+    "@nestjs/throttler": "^6.8.0",
     "@nestjs/websockets": "^12.6.3",
-    "@whiskeysockets/baileys": "^7.0.1",
+    "@whiskeysockets/baileys": "^7.1.1",
     "archiver": "^8.0.0",
     "bcrypt": "^6.0.0",
     "cache-manager": "^7.2.9",
@@ -46,25 +46,25 @@
     "class-validator": "^0.15.1",
     "exceljs": "^4.4.0",
     "geoip-lite": "^2.0.3",
-    "helmet": "^8.3.0",
+    "helmet": "^8.3.1",
     "imapflow": "^2.12.2",
     "mailparser": "^3.15.2",
-    "nodemailer": "^10.6.1",
+    "nodemailer": "^10.6.5",
     "passport": "^0.7.0",
     "passport-jwt": "^4.0.1",
     "pdf-lib": "^1.17.1",
     "pdf-parse": "^2.4.5",
-    "pdfmake": "^0.3.15",
+    "pdfmake": "^0.3.16",
     "pg": "^8.23.1",
     "pg-hstore": "^2.3.4",
     "pino": "^10.4.0",
     "qrcode": "^1.5.4",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.1",
+    "rxjs": "^7.8.2",
     "sanitize-html": "^2.18.2",
     "sequelize": "^6.37.8",
     "sequelize-typescript": "^2.1.6",
-    "socket.io": "^4.8.3",
+    "socket.io": "^4.8.4",
     "web-push": "^4.0.0"
   },
   "devDependencies": {
@@ -74,12 +74,11 @@
     "@nestjs/testing": "^12.6.3",
     "@types/archiver": "^8.0.0",
     "@types/bcrypt": "^6.0.0",
-    "@types/express": "^5.0.0",
+    "@types/express": "^5.0.6",
     "@types/geoip-lite": "^1.4.4",
     "@types/jest": "^30.0.0",
-    "@types/mailparser": "^3.9.0",
     "@types/multer": "^2.3.0",
-    "@types/node": "^22.10.7",
+    "@types/node": "^26.6.11",
     "@types/nodemailer": "^8.0.2",
     "@types/passport-jwt": "^4.0.2",
     "@types/pdfmake": "^0.3.5",
@@ -89,19 +88,19 @@
     "@types/supertest": "^7.2.1",
     "@types/web-push": "^3.6.4",
     "eslint": "^10.16.0",
-    "eslint-config-prettier": "^10.1.9",
-    "eslint-plugin-prettier": "^5.2.2",
-    "globals": "^17.14.0",
-    "jest": "^30.0.0",
+    "eslint-config-prettier": "^10.2.0",
+    "eslint-plugin-prettier": "^5.5.7",
+    "globals": "^17.15.0",
+    "jest": "^30.5.2",
     "prettier": "^3.10.2",
     "source-map-support": "^0.5.21",
-    "supertest": "^7.0.0",
-    "ts-jest": "^29.2.5",
-    "ts-loader": "^9.5.2",
+    "supertest": "^7.3.2",
+    "ts-jest": "^29.4.15",
+    "ts-loader": "^9.6.2",
     "ts-node": "^10.9.2",
     "tsconfig-paths": "^4.2.0",
-    "typescript": "^5.7.3",
-    "typescript-eslint": "^8.74.0"
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.75.0"
   },
   "jest": {
     "moduleFileExtensions": [
@@ -121,6 +120,7 @@
     "testEnvironment": "node"
   },
   "engines": {
-    "node": ">=22.12.0"
-  }
+    "node": ">=26.0.0"
+  },
+  "packageManager": "pnpm@12.16.1"
 }

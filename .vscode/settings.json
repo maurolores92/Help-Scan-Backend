@@ -1,0 +1,7 @@
+{
+  // TypeScript del proyecto (6.x) en lugar del que trae VS Code, para que el editor
+  // muestre los mismos errores que `tsc`.
+  "typescript.tsdk": "node_modules/typescript/lib",
+  "typescript.enablePromptUseWorkspaceTsdk": true,
+  "npm.packageManager": "pnpm"
+}

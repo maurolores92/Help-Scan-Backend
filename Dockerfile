@@ -1,22 +1,22 @@
 # =========================================================================
-# Etapa 1: Compilación (Builder) con Node 22 LTS y PNPM
+# Etapa 1: Compilación (Builder) con Node 26 LTS y PNPM
 # =========================================================================
-FROM node:22-alpine AS builder
+FROM node:26-alpine AS builder
 
 WORKDIR /usr/src/app
 
 # Instalar dependencias del sistema para compilar módulos nativos (bcrypt, etc.)
 RUN apk add --no-cache python3 make g++
 
-# Instalar PNPM de forma global
-RUN npm install -g pnpm
+# Instalar PNPM fijado a la versión del lockfile (Node 26 ya no incluye corepack)
+RUN npm install -g pnpm@12.16.1
 
 # Copiar manifiestos de dependencias, configuración y scripts de validación
 COPY package.json pnpm-lock.yaml* pnpm-workspace.yaml* .npmrc* ./
 COPY scripts/ ./scripts/
 
 # Instalar dependencias con PNPM hoisted
-RUN pnpm install --no-frozen-lockfile
+RUN pnpm install --frozen-lockfile
 
 # Copiar el código fuente completo
 COPY . .
@@ -28,17 +28,17 @@ ENV NODE_OPTIONS="--max-old-space-size=4096"
 RUN pnpm run build
 
 # =========================================================================
-# Etapa 2: Imagen de Producción Ligera y Segura con Node 22 LTS
+# Etapa 2: Imagen de Producción Ligera y Segura con Node 26 LTS
 # =========================================================================
-FROM node:22-alpine AS runner
+FROM node:26-alpine AS runner
 
 WORKDIR /usr/src/app
 
 ENV NODE_ENV=production
 ENV PORT=5002
 
-# Instalar PNPM de forma global
-RUN npm install -g pnpm
+# Instalar PNPM fijado a la versión del lockfile (Node 26 ya no incluye corepack)
+RUN npm install -g pnpm@12.16.1
 
 # Copiar manifiestos y scripts
 COPY package.json ./
