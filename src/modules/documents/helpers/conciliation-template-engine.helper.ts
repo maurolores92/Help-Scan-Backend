@@ -150,8 +150,33 @@ export interface TemplateCircuitEvaluation {
 interface TemplateGraphContext {
   nodesById: Map<number, ConciliationNodeInput>;
   circuitNodeIds: Set<number>;
+  /** Comprobantes de un tipo que la plantilla exige pero que no cumplen sus requisitos: no participan. */
+  excludedIds: Set<number>;
   circuits: TemplateCircuitEvaluation[];
 }
+
+type CircuitNodeRole = 'requirement' | 'connector' | 'excluded' | 'none';
+
+/**
+ * Rol de un documento en el grafo de una plantilla:
+ * - `requirement`: cumple algún requisito.
+ * - `connector`: OC / Remito / Factura de un tipo que la plantilla no menciona; une el circuito
+ *   (ej. remitos colgados de una OC) sin ocupar requisito.
+ * - `excluded`: OC / Remito / Factura de un tipo que la plantilla sí exige, pero con otra contraparte
+ *   o dirección (ej. la factura mensual del transportista en una conciliación de logística). No une
+ *   circuitos: así un mismo comprobante puede participar en conciliaciones de tipos distintos.
+ */
+const resolveCircuitNodeRole = (
+  doc: ConciliationNodeInput,
+  requirements: ConciliationRequirement[],
+  carrierClientIds: Set<number>,
+): CircuitNodeRole => {
+  if (requirements.some((req) => documentMatchesRequirement(doc, req, carrierClientIds))) return 'requirement';
+  if (!resolveConciliationLegRole(doc.documentType)) return 'none';
+
+  const bucket = resolveRequirementBucket(doc.documentType);
+  return requirements.some((req) => req.documentType === bucket) ? 'excluded' : 'connector';
+};
 
 /**
  * Recorre los circuitos de la compañía para una plantilla y asigna sus requisitos.
@@ -168,14 +193,14 @@ const evaluateTemplateCircuits = (
 ): TemplateGraphContext => {
   const nodesById = new Map<number, ConciliationNodeInput>();
   const circuitNodeIds = new Set<number>();
+  const excludedIds = new Set<number>();
   for (const doc of docs) {
     const id = Number(doc.id);
     if (!Number.isInteger(id)) continue;
     nodesById.set(id, doc);
-    const matchesTemplate = requirements.some((req) =>
-      documentMatchesRequirement(doc, req, carrierClientIds),
-    );
-    if (matchesTemplate || resolveConciliationLegRole(doc.documentType)) circuitNodeIds.add(id);
+    const role = resolveCircuitNodeRole(doc, requirements, carrierClientIds);
+    if (role === 'requirement' || role === 'connector') circuitNodeIds.add(id);
+    if (role === 'excluded') excludedIds.add(id);
   }
 
   const circuitAdjacency = buildAdjacency(edges, circuitNodeIds);
@@ -190,7 +215,7 @@ const evaluateTemplateCircuits = (
       ...assignRequirements(memberIds, nodesById, requirements, carrierClientIds),
     });
   }
-  return { nodesById, circuitNodeIds, circuits };
+  return { nodesById, circuitNodeIds, excludedIds, circuits };
 };
 
 const buildLegs = (requirements: ConciliationRequirement[], assigned: Map<string, number[]>) =>
@@ -225,7 +250,7 @@ export const computeTemplateConciliationGroups = (
 ): TemplateConciliationGroup[] => {
   if (!requirements.length) return [];
 
-  const { nodesById, circuitNodeIds, circuits } = evaluateTemplateCircuits(
+  const { nodesById, circuitNodeIds, excludedIds, circuits } = evaluateTemplateCircuits(
     requirements,
     docs,
     edges,
@@ -239,13 +264,14 @@ export const computeTemplateConciliationGroups = (
       const coreIds = Array.from(assigned.values()).flat();
       const coreSet = new Set(coreIds);
 
-      // Extras: lo vinculado al circuito sin saltar hacia nodos de otro circuito
+      // Extras: lo vinculado al circuito sin saltar hacia nodos de otro circuito ni a excluidos
       const extrasVisited = new Set<number>(memberIds);
+      const canJoinAsExtra = (next: number) => !circuitNodeIds.has(next) && !excludedIds.has(next);
       const extraIds = memberIds
         .filter((id) => !coreSet.has(id))
         .concat(
           memberIds.flatMap((id) =>
-            collectComponent(id, fullAdjacency, extrasVisited, (next) => !circuitNodeIds.has(next)).slice(1),
+            collectComponent(id, fullAdjacency, extrasVisited, canJoinAsExtra).slice(1),
           ),
         );
 

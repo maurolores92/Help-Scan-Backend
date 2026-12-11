@@ -192,3 +192,75 @@ describe('computeTemplateConciliationGroups con estado', () => {
     expect(groups).toEqual([]);
   });
 });
+
+describe('un mismo comprobante en conciliaciones de tipos distintos', () => {
+  /** Logística por envío: factura y remito del proveedor + remito del transportista. */
+  const SHIPMENT_LOGISTICS: ConciliationRequirement[] = [
+    requirement('supplierInvoice', 'factura', { counterparty: ConciliationCounterparty.NON_CARRIER }),
+    requirement('supplierDelivery', 'remito', { counterparty: ConciliationCounterparty.NON_CARRIER }),
+    requirement('carrierDelivery', 'remito', { counterparty: ConciliationCounterparty.CARRIER }),
+  ];
+
+  /** Pago mensual al transportista: su factura + todos los remitos de transporte que cubre. */
+  const CARRIER_PAYMENT: ConciliationRequirement[] = [
+    requirement('carrierInvoice', 'factura', { counterparty: ConciliationCounterparty.CARRIER }),
+    requirement('carrierDeliveries', 'remito', { counterparty: ConciliationCounterparty.CARRIER }),
+  ];
+
+  const supplierDoc = (id: number, documentType: string) => ({
+    id,
+    documentType,
+    fiscalDirection: 'RECEIVED',
+    supplierId: SUPPLIER_ID,
+  });
+  const carrierDoc = (id: number, documentType: string) => ({
+    id,
+    documentType,
+    fiscalDirection: 'RECEIVED',
+    supplierId: CARRIER_ID,
+  });
+
+  // Envío 1: 11, 12, 13 · Envío 2: 21, 22, 23 · Factura mensual del transportista: 30
+  const docs = [
+    supplierDoc(11, 'Factura A'),
+    supplierDoc(12, 'Remito'),
+    carrierDoc(13, 'Remito'),
+    supplierDoc(21, 'Factura A'),
+    supplierDoc(22, 'Remito'),
+    carrierDoc(23, 'Remito'),
+    carrierDoc(30, 'Factura A'),
+  ];
+  const edges = [link(11, 12), link(13, 12), link(21, 22), link(23, 22), link(30, 13), link(30, 23)];
+
+  it('arma una conciliación de logística por envío aunque la factura mensual del transportista los vincule', () => {
+    // Arrange / Act
+    const groups = computeTemplateConciliationGroups(SHIPMENT_LOGISTICS, docs, edges, carriers);
+
+    // Assert
+    expect(groups.map((group) => group.allDocumentIds)).toEqual([
+      [11, 12, 13],
+      [21, 22, 23],
+    ]);
+  });
+
+  it('arma la conciliación del transportista con los mismos remitos de transporte usados en logística', () => {
+    // Arrange / Act
+    const groups = computeTemplateConciliationGroups(CARRIER_PAYMENT, docs, edges, carriers);
+
+    // Assert
+    expect(groups).toHaveLength(1);
+    expect(groups[0].coreDocumentIds).toEqual([13, 23, 30]);
+    expect(groups[0].extraDocumentIds).toEqual([]);
+  });
+
+  it('informa que el remito de transporte participa en las dos conciliaciones', () => {
+    // Arrange / Act
+    const logistics = computeTemplateMemberships(SHIPMENT_LOGISTICS, docs, edges, carriers);
+    const payment = computeTemplateMemberships(CARRIER_PAYMENT, docs, edges, carriers);
+
+    // Assert
+    expect(logistics.get(13)?.status).toBe('COMPLETE');
+    expect(payment.get(13)?.status).toBe('COMPLETE');
+    expect(logistics.get(13)?.circuitKey).not.toBe(logistics.get(23)?.circuitKey);
+  });
+});
