@@ -3,7 +3,7 @@ services:
     build:
       context: .
       dockerfile: Dockerfile
-    container_name: hc_scan_api
+    container_name: helpscan_admin_api
     restart: unless-stopped
     # Solo visible dentro de la red de Docker: Traefik (Coolify) lo alcanza por la red interna.
     expose:
