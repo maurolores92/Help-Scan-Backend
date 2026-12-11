@@ -15,6 +15,8 @@ import { NotificationsModule } from '../notifications/notifications.module';
 import { PlansService } from './plans.service';
 import { CompanyQuotaSummaryService } from './services/company-quota-summary.service';
 import { TenantQuotasService } from './services/tenant-quotas.service';
+import { DocumentQuotaService } from './services/document-quota.service';
+import { QuotaAlertsService } from './services/quota-alerts.service';
 import { ExchangeRateService } from './services/exchange-rate.service';
 import { AiQuotaGuard } from './guards/ai-quota.guard';
 import { PlansController } from './plans.controller';
@@ -41,6 +43,8 @@ import { PlansController } from './plans.controller';
     PlansService,
     CompanyQuotaSummaryService,
     TenantQuotasService,
+    DocumentQuotaService,
+    QuotaAlertsService,
     AiQuotaGuard,
     ExchangeRateService,
   ],

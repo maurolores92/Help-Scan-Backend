@@ -5,28 +5,20 @@ import {
   Logger,
   NotFoundException,
 } from '@nestjs/common';
-import { InjectModel } from '@nestjs/sequelize';
 import type { Response } from 'express';
 import { existsSync } from 'fs';
 import { PDFDocument } from 'pdf-lib';
-import { Op } from 'sequelize';
 import { Document } from '../document.model';
-import { DocumentLink } from '../models/document-link.model';
-import { Client } from '../../clients/client.model';
-import { Company } from '../../companies/company.model';
 import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/audit.model';
-import { computePurchaseCircuits } from '../helpers/purchase-circuit.helper';
+import { DocumentBundleContextService } from './document-bundle-context.service';
 import {
   buildAdministrativeBundleFilename,
   buildAdministrativeDocumentFilename,
   buildOrderedZipEntryNames,
-  sortDocumentsForAdministrativeBundle,
 } from '../helpers/document-filename.helper';
 import { resolveSafeStorageFilePath } from '../../../common/utils/storage-path.util';
 import { readDecryptedVaultFile } from '../../../common/utils/vault-crypto.util';
-
-const MAX_BUNDLE_DOCUMENTS = 50;
 
 export type DocumentBundleDownloadMode = 'merged' | 'zip';
 
@@ -46,17 +38,12 @@ export interface DocumentBundlePreviewResponse {
   documentId: number;
   hasAssociations: boolean;
   isCompleteConciliation: boolean;
+  completedConciliations: string[];
   totalDocuments: number;
   singleFileName: string;
   mergedFileName: string;
   zipFileName: string;
   documents: DocumentBundleItemPreview[];
-}
-
-interface ResolvedBundleContext {
-  primaryDoc: Document;
-  documents: Document[];
-  isCompleteConciliation: boolean;
 }
 
 interface LoadedBundleFile {
@@ -73,10 +60,7 @@ export class DocumentBundleDownloadService {
   private readonly logger = new Logger(DocumentBundleDownloadService.name);
 
   constructor(
-    @InjectModel(Document)
-    private readonly documentModel: typeof Document,
-    @InjectModel(DocumentLink)
-    private readonly documentLinkModel: typeof DocumentLink,
+    private readonly bundleContext: DocumentBundleContextService,
     private readonly auditService: AuditService,
   ) {}
 
@@ -88,146 +72,6 @@ export class DocumentBundleDownloadService {
       );
     }
     return parsed;
-  }
-
-  /**
-   * Recorre la componente conexa completa de vínculos desde `documentId` dentro del tenant
-   * (por ejemplo Factura ↔ Remito ↔ Orden de Compra + Recibo/NC), ordena los documentos
-   * en orden administrativo lógico y evalúa si conforman una conciliación 3-vías completa.
-   */
-  private async resolveBundleContext(
-    documentId: number,
-    companyId: number,
-  ): Promise<ResolvedBundleContext> {
-    const scopedCompanyId = this.assertCompanyScope(companyId);
-
-    const anchorDoc = await this.documentModel.findOne({
-      where: { id: documentId, companyId: scopedCompanyId },
-      include: [
-        {
-          model: Company,
-          attributes: ['id', 'name', 'legalName', 'tradeName', 'taxId'],
-          required: false,
-        },
-        {
-          model: Client,
-          as: 'client',
-          attributes: ['id', 'name', 'tradeName'],
-          required: false,
-        },
-        {
-          model: Client,
-          as: 'supplier',
-          attributes: ['id', 'name', 'tradeName'],
-          required: false,
-        },
-      ],
-    });
-
-    if (!anchorDoc) {
-      throw new NotFoundException(
-        `Documento #${documentId} no encontrado en tu compañía.`,
-      );
-    }
-
-    const companyLinks = await this.documentLinkModel.findAll({
-      where: { companyId: scopedCompanyId },
-      attributes: ['sourceDocumentId', 'targetDocumentId', 'linkType'],
-    });
-
-    const adjacency = new Map<number, Set<number>>();
-    for (const link of companyLinks) {
-      const src = Number(link.sourceDocumentId);
-      const tgt = Number(link.targetDocumentId);
-      if (!Number.isInteger(src) || !Number.isInteger(tgt) || src === tgt) {
-        continue;
-      }
-      if (!adjacency.has(src)) adjacency.set(src, new Set<number>());
-      if (!adjacency.has(tgt)) adjacency.set(tgt, new Set<number>());
-      adjacency.get(src)!.add(tgt);
-      adjacency.get(tgt)!.add(src);
-    }
-
-    const visited = new Set<number>([documentId]);
-    const queue: number[] = [documentId];
-
-    while (queue.length > 0 && visited.size < MAX_BUNDLE_DOCUMENTS) {
-      const current = queue.shift()!;
-      const neighbors = adjacency.get(current);
-      if (!neighbors) continue;
-      for (const next of neighbors) {
-        if (!visited.has(next)) {
-          visited.add(next);
-          if (visited.size >= MAX_BUNDLE_DOCUMENTS) break;
-          queue.push(next);
-        }
-      }
-    }
-
-    const componentIds = Array.from(visited);
-    const docs =
-      componentIds.length === 1
-        ? [anchorDoc]
-        : await this.documentModel.findAll({
-            where: {
-              companyId: scopedCompanyId,
-              id: { [Op.in]: componentIds },
-            },
-            include: [
-              {
-                model: Company,
-                attributes: ['id', 'name', 'legalName', 'tradeName', 'taxId'],
-                required: false,
-              },
-              {
-                model: Client,
-                as: 'client',
-                attributes: ['id', 'name', 'tradeName'],
-                required: false,
-              },
-              {
-                model: Client,
-                as: 'supplier',
-                attributes: ['id', 'name', 'tradeName'],
-                required: false,
-              },
-            ],
-          });
-
-    const sortedDocs = sortDocumentsForAdministrativeBundle(docs);
-    const primaryDoc =
-      sortedDocs.find((d) => d.id === documentId) || anchorDoc;
-
-    const circuitMap = computePurchaseCircuits(
-      sortedDocs.map((d) => ({
-        id: d.id,
-        documentType: d.documentType,
-        documentNumber: d.documentNumber,
-        documentDate: d.documentDate,
-        fiscalDirection: d.fiscalDirection,
-      })),
-      companyLinks
-        .filter(
-          (l) =>
-            visited.has(Number(l.sourceDocumentId)) &&
-            visited.has(Number(l.targetDocumentId)),
-        )
-        .map((l) => ({
-          sourceDocumentId: l.sourceDocumentId,
-          targetDocumentId: l.targetDocumentId,
-          linkType: l.linkType,
-        })),
-    );
-
-    const isCompleteConciliation = Array.from(circuitMap.values()).some(
-      (summary) => summary.status === 'COMPLETE',
-    );
-
-    return {
-      primaryDoc,
-      documents: sortedDocs,
-      isCompleteConciliation,
-    };
   }
 
   /**
@@ -307,14 +151,16 @@ export class DocumentBundleDownloadService {
   async getBundlePreviewInfo(
     documentId: number,
     companyId: number,
+    conciliationTemplateId?: number,
   ): Promise<DocumentBundlePreviewResponse> {
-    const { primaryDoc, documents, isCompleteConciliation } =
-      await this.resolveBundleContext(documentId, companyId);
+    const { primaryDoc, documents, isCompleteConciliation, completedConciliations } =
+      await this.bundleContext.resolve(documentId, companyId, conciliationTemplateId);
 
     return {
       documentId: primaryDoc.id,
       hasAssociations: documents.length > 1,
       isCompleteConciliation,
+      completedConciliations,
       totalDocuments: documents.length,
       singleFileName: buildAdministrativeDocumentFilename(primaryDoc),
       mergedFileName: buildAdministrativeBundleFilename({
@@ -356,6 +202,7 @@ export class DocumentBundleDownloadService {
     companyId: number;
     actorUserId?: number;
     mode: string;
+    conciliationTemplateId?: number;
     res: Response;
   }): Promise<void> {
     const normalizedMode = String(params.mode || 'merged')
@@ -370,7 +217,11 @@ export class DocumentBundleDownloadService {
 
     const scopedCompanyId = this.assertCompanyScope(params.companyId);
     const { primaryDoc, documents, isCompleteConciliation } =
-      await this.resolveBundleContext(params.documentId, scopedCompanyId);
+      await this.bundleContext.resolve(
+        params.documentId,
+        scopedCompanyId,
+        params.conciliationTemplateId,
+      );
 
     const { loaded, missing } = this.loadDecryptedBundleFiles(
       documents,

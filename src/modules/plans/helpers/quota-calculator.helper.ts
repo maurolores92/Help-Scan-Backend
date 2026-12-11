@@ -178,8 +178,9 @@ export const resolveCompanyEffectiveLimits = (company: {
   );
 
   if (!useCustom && company.plan) {
+    // El tope del plan son hojas por mes; `maxDocuments` queda como respaldo de planes viejos.
     const planDocs = normalizeNullableLimit(
-      company.plan.maxDocuments ?? company.plan.maxPages,
+      company.plan.maxPages ?? company.plan.maxDocuments,
       true,
     );
     const planStorageMb =
@@ -201,12 +202,12 @@ export const resolveCompanyEffectiveLimits = (company: {
 
   const fallbackPlan = company.plan;
   const customDocs =
-    company.maxDocuments !== undefined
-      ? normalizeNullableLimit(company.maxDocuments, true)
-      : company.maxPages !== undefined
-        ? normalizeNullableLimit(company.maxPages, true)
+    company.maxPages !== undefined && company.maxPages !== null
+      ? normalizeNullableLimit(company.maxPages, true)
+      : company.maxDocuments !== undefined
+        ? normalizeNullableLimit(company.maxDocuments, true)
         : normalizeNullableLimit(
-            fallbackPlan?.maxDocuments ?? fallbackPlan?.maxPages,
+            fallbackPlan?.maxPages ?? fallbackPlan?.maxDocuments,
             true,
           );
 

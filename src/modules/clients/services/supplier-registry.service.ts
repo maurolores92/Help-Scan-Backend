@@ -4,7 +4,7 @@ import { Op } from 'sequelize';
 import { Client } from '../client.model';
 import { formatTaxIdDisplay, inferTaxIdType } from '../clients.service';
 import { AuditService } from '../../audit/audit.service';
-import { AuditAction } from '../../audit/audit.model';
+import { AuditAction, AuditActorType } from '../../audit/audit.model';
 import {
   CompanyFiscalIdentity,
   doesPartyMatchCompany,
@@ -165,6 +165,7 @@ export class SupplierRegistryService {
 
     await this.auditService.log({
       action: AuditAction.UPDATE,
+      actorType: AuditActorType.AI,
       entity: 'Client',
       entityId: client.id,
       companyId: client.companyId,
@@ -217,6 +218,7 @@ export class SupplierRegistryService {
 
     await this.auditService.log({
       action: AuditAction.CREATE,
+      actorType: AuditActorType.AI,
       entity: 'Client',
       entityId: created.id,
       companyId,

@@ -1,5 +1,5 @@
-import { IsEnum, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
-import { Type } from 'class-transformer';
+import { IsBoolean, IsEnum, IsIn, IsInt, IsOptional, IsString, Min } from 'class-validator';
+import { Transform, Type } from 'class-transformer';
 import { DocumentFiscalDirection, DocumentPaymentStatus, DocumentSource, DocumentStatus } from '../document.model';
 
 export class QueryDocumentDto {
@@ -22,6 +22,24 @@ export class QueryDocumentDto {
   @IsOptional()
   @IsIn(['COMPLETE', 'INCOMPLETE'])
   circuitStatus?: 'COMPLETE' | 'INCOMPLETE';
+
+  /** Tipo de conciliación a listar en la vista de legajos (por defecto, la precargada de la compañía). */
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  conciliationTemplateId?: number;
+
+  /** Legajos de Ventas completos que todavía no validó una persona (vista "Por Aprobar"). */
+  @IsOptional()
+  @IsIn(['PENDING'])
+  conciliationApproval?: 'PENDING';
+
+  /** Listado general: oculta los documentos que ya forman una conciliación completa (se ven aparte). */
+  @IsOptional()
+  @Transform(({ value }) => value === true || value === 'true')
+  @IsBoolean()
+  excludeCompleteConciliations?: boolean;
 
   @IsOptional()
   @IsEnum(DocumentPaymentStatus)

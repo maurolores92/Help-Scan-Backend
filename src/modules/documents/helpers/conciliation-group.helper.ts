@@ -1,9 +1,10 @@
 import { normalizeDocumentTypeBucket } from '../../clients/helpers/client-document-matching.helper';
 import {
   CompleteConciliationGroup,
-  resolvePurchaseCircuitRole,
-} from './purchase-circuit.helper';
+  resolveConciliationLegRole,
+} from './conciliation-leg-role.helper';
 import { sortDocumentsForAdministrativeBundle } from './document-filename.helper';
+import { ConciliationLegIds } from './conciliation-template-engine.helper';
 
 export interface ConciliationLegDocRef {
   id: number;
@@ -13,6 +14,13 @@ export interface ConciliationLegDocRef {
   documentDate: string | null;
   totalAmount?: number | null;
   currency?: string | null;
+}
+
+/** Una columna del legajo: los comprobantes que cumplen un requisito de la plantilla. */
+export interface ConciliationRequirementLeg {
+  key: string;
+  label: string;
+  documents: ConciliationLegDocRef[];
 }
 
 export interface ConciliationSourceInfo {
@@ -49,8 +57,28 @@ export interface ConciliationGroupItem {
     invoices: ConciliationLegDocRef[];
     extras: ConciliationLegDocRef[];
   };
+  /** Columnas dinámicas según los requisitos de la plantilla de conciliación evaluada. */
+  requirementLegs: ConciliationRequirementLeg[];
+  /** Requisitos que faltan para cerrar el legajo (vacío si está completo). */
   documents: any[];
 }
+
+/** Columnas del circuito clásico (detalle de cliente), equivalentes a la plantilla precargada. */
+const buildLegacyRequirementLegs = (legs: ConciliationGroupItem['legs']): ConciliationRequirementLeg[] => [
+  { key: 'r1', label: 'Orden de Compra', documents: legs.orders },
+  { key: 'r2', label: 'Remito', documents: legs.deliveries },
+  { key: 'r3', label: 'Factura', documents: legs.invoices },
+];
+
+const buildTemplateRequirementLegs = (
+  legIds: ConciliationLegIds[],
+  refsById: Map<number, ConciliationLegDocRef>,
+): ConciliationRequirementLeg[] =>
+  legIds.map((leg) => ({
+    key: leg.key,
+    label: leg.label,
+    documents: leg.documentIds.map((id) => refsById.get(id)).filter(Boolean) as ConciliationLegDocRef[],
+  }));
 
 function toPlain(doc: any): any {
   return typeof doc?.toJSON === 'function' ? doc.toJSON() : doc;
@@ -93,7 +121,7 @@ function resolveFallbackConciliationDate(docs: any[]): string | null {
  * a partir de los grupos completos y los documentos hidratados/enriquecidos.
  */
 export function buildConciliationGroupItems(
-  groups: CompleteConciliationGroup[],
+  groups: Array<CompleteConciliationGroup & { legs?: ConciliationLegIds[]; missingKeys?: string[] }>,
   docsById: Map<number, any>,
 ): ConciliationGroupItem[] {
   const items: ConciliationGroupItem[] = [];
@@ -113,9 +141,11 @@ export function buildConciliationGroupItems(
     const deliveries: ConciliationLegDocRef[] = [];
     const invoices: ConciliationLegDocRef[] = [];
     const extras: ConciliationLegDocRef[] = [];
+    const refsById = new Map<number, ConciliationLegDocRef>();
+    const templateLegDocIds = new Set<number>((group.legs ?? []).flatMap((leg) => leg.documentIds));
 
     for (const doc of sortedDocs) {
-      const role = resolvePurchaseCircuitRole(doc.documentType);
+      const role = resolveConciliationLegRole(doc.documentType);
       const ref: ConciliationLegDocRef = {
         id: doc.id,
         documentType: doc.documentType || null,
@@ -128,8 +158,13 @@ export function buildConciliationGroupItems(
             : null,
         currency: doc.currency || null,
       };
+      refsById.set(doc.id, ref);
 
-      if (coreSet.has(doc.id) && role === 'orden_compra') {
+      if (group.legs && templateLegDocIds.has(doc.id)) {
+        if (role === 'orden_compra') orders.push(ref);
+        else if (role === 'remito') deliveries.push(ref);
+        else if (role === 'factura') invoices.push(ref);
+      } else if (coreSet.has(doc.id) && role === 'orden_compra') {
         orders.push(ref);
       } else if (coreSet.has(doc.id) && role === 'remito') {
         deliveries.push(ref);
@@ -148,11 +183,11 @@ export function buildConciliationGroupItems(
     // Documento principal: última factura (o remito, o primero) para Emisor, Receptor y PDF principal
     const invoiceDocs = sortedDocs.filter(
       (d) =>
-        coreSet.has(d.id) && resolvePurchaseCircuitRole(d.documentType) === 'factura',
+        coreSet.has(d.id) && resolveConciliationLegRole(d.documentType) === 'factura',
     );
     const remitoDocs = sortedDocs.filter(
       (d) =>
-        coreSet.has(d.id) && resolvePurchaseCircuitRole(d.documentType) === 'remito',
+        coreSet.has(d.id) && resolveConciliationLegRole(d.documentType) === 'remito',
     );
     const primaryDoc =
       invoiceDocs[invoiceDocs.length - 1] ||
@@ -293,6 +328,9 @@ export function buildConciliationGroupItems(
         invoices,
         extras,
       },
+      requirementLegs: group.legs
+        ? buildTemplateRequirementLegs(group.legs, refsById)
+        : buildLegacyRequirementLegs({ orders, deliveries, invoices, extras }),
       documents: sortedDocs,
     });
   }

@@ -1,5 +1,5 @@
 import { DocumentFiscalDirection } from '../../documents/document.model';
-import { AuditAction } from '../../audit/audit.model';
+import { AuditAction, AuditActorType } from '../../audit/audit.model';
 import { SupplierRegistryService } from './supplier-registry.service';
 
 const company = {
@@ -68,6 +68,7 @@ describe('SupplierRegistryService', () => {
     expect(auditService.log).toHaveBeenCalledWith(
       expect.objectContaining({
         action: AuditAction.CREATE,
+        actorType: AuditActorType.AI,
         entity: 'Client',
         companyId: 4,
         userId: 7,

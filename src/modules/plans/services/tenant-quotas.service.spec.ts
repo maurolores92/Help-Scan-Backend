@@ -3,6 +3,8 @@ import { getModelToken } from '@nestjs/sequelize';
 import { BadRequestException, ForbiddenException } from '@nestjs/common';
 import { Sequelize } from 'sequelize-typescript';
 import { TenantQuotasService } from './tenant-quotas.service';
+import { DocumentQuotaService } from './document-quota.service';
+import { QuotaAlertsService } from './quota-alerts.service';
 import { CompanyQuotaSummaryService } from './company-quota-summary.service';
 import { Company, CompanyStatus } from '../../companies/company.model';
 import { Users } from '../../users/users.model';
@@ -61,6 +63,8 @@ describe('TenantQuotasService', () => {
       providers: [
         TenantQuotasService,
         CompanyQuotaSummaryService,
+        DocumentQuotaService,
+        QuotaAlertsService,
         { provide: getModelToken(Company), useValue: companyModelMock },
         { provide: getModelToken(Users), useValue: userModelMock },
         { provide: getModelToken(Document), useValue: documentModelMock },
@@ -135,9 +139,8 @@ describe('TenantQuotasService', () => {
         maxAiQueriesMonthly: 100,
       },
     });
-    documentModelMock.findAll.mockResolvedValueOnce([
-      { docsCount: 2, totalBytes: 9 * 1024 * 1024 },
-    ]);
+    monthlyUsageModelMock.findOne.mockResolvedValueOnce({ pagesCount: 0 });
+    documentModelMock.findAll.mockResolvedValueOnce([{ totalBytes: 9 * 1024 * 1024 }]);
 
     // Act & Assert
     await expect(
@@ -229,8 +232,8 @@ describe('TenantQuotasService', () => {
     expect(result).toBe(usageRecordMock);
   });
 
-  it('debe bloquear la subida si se supera el límite de archivos almacenados en bóveda', async () => {
-    // Arrange
+  it('debe bloquear la subida si las hojas del archivo superan el cupo mensual del plan', async () => {
+    // Arrange: plan de 100 hojas/mes con 98 ya usadas
     companyModelMock.findByPk.mockResolvedValueOnce({
       id: 30,
       name: 'Imprenta Express',
@@ -244,20 +247,33 @@ describe('TenantQuotasService', () => {
         maxAiQueriesMonthly: null,
       },
     });
-    documentModelMock.findAll.mockResolvedValueOnce([
-      { docsCount: 100, totalBytes: 50 * 1024 * 1024 },
-    ]);
+    monthlyUsageModelMock.findOne.mockResolvedValueOnce({ pagesCount: 98 });
 
-    // Act & Assert (intentar subir un archivo cuando ya hay 100 almacenados)
-    await expect(
-      service.assertCanStoreDocument(30, 1024, 5),
-    ).rejects.toThrow(BadRequestException);
+    // Act & Assert: un archivo de 5 hojas no entra
+    await expect(service.assertCanStoreDocument(30, 1024, 5)).rejects.toThrow(
+      /quedan 2 hojas/,
+    );
+    expect(documentModelMock.findAll).not.toHaveBeenCalled();
     expect(notificationsServiceMock.dispatch).toHaveBeenCalledWith(
       expect.objectContaining({ type: 'company.quota_exceeded', companyId: 30 }),
     );
   });
 
-  it('calcula resumen de archivos almacenados y facturación adicional en ARS por documento procesado', async () => {
+  it('no descuenta hojas al guardar documentos generados a partir de hojas ya contabilizadas', async () => {
+    companyModelMock.findByPk.mockResolvedValueOnce({
+      id: 31,
+      name: 'Clínica',
+      status: CompanyStatus.ACTIVE,
+      useCustomLimits: false,
+      plan: { maxUsers: 5, maxPages: 100, maxDocuments: 100, maxStorageMb: 2048, maxAiQueriesMonthly: null },
+    });
+    monthlyUsageModelMock.findOne.mockResolvedValueOnce({ pagesCount: 100 });
+    documentModelMock.findAll.mockResolvedValueOnce([{ totalBytes: 1024 }]);
+
+    await expect(service.checkDocumentQuota(31, 1024, 0)).resolves.toEqual({ allowed: true });
+  });
+
+  it('calcula el consumo mensual de hojas contra el tope del plan, sin cargo adicional', async () => {
     companyModelMock.findByPk.mockResolvedValueOnce({
       id: 40,
       name: 'Facturadora S.A.',
@@ -289,12 +305,15 @@ describe('TenantQuotasService', () => {
 
     const summary = await service.getCompanyQuotaSummary(40);
 
-    expect(summary.documents).toEqual({
-      current: 120,
+    expect(summary.pages).toEqual({
+      current: 30,
       max: 1000,
       unlimited: false,
-      percentage: 12,
+      percentage: 3,
     });
+    expect(summary.documents).toEqual(
+      expect.objectContaining({ current: 120, max: null, unlimited: true }),
+    );
     expect(summary.storageMb.max).toBe(1024);
     expect(summary.totalDocumentsProcessed).toBe(25);
     expect(summary.channels).toEqual(
@@ -306,11 +325,11 @@ describe('TenantQuotasService', () => {
     );
     expect(summary.processingBilling).toEqual(
       expect.objectContaining({
-        processedCount: 18,
-        unitPriceArs: 150,
-        additionalCostArs: 2700,
+        processedCount: 30,
+        unitPriceArs: 0,
+        additionalCostArs: 0,
         planBasePriceArs: 50000,
-        totalToChargeArs: 52700,
+        totalToChargeArs: 50000,
       }),
     );
   });

@@ -207,6 +207,15 @@ export class Client extends Model {
   })
   declare isSupplier: boolean;
 
+  /** Proveedor de transporte/flete: sus facturas cuentan como "factura de transporte" en las conciliaciones. */
+  @Column({
+    type: DataType.BOOLEAN,
+    allowNull: false,
+    defaultValue: false,
+    field: 'is_carrier',
+  })
+  declare isCarrier: boolean;
+
   @HasMany(() => Document, { foreignKey: 'clientId', constraints: false })
   declare documents: Document[];
 

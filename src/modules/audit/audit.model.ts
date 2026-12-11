@@ -23,7 +23,21 @@ export enum AuditAction {
   DOWNLOAD = 'DOWNLOAD',
   PROCESS_DOCUMENT = 'PROCESS_DOCUMENT',
   AI_QUERY = 'AI_QUERY',
+  VALIDATE = 'VALIDATE',
+  REJECT = 'REJECT',
+  LINK = 'LINK',
+  UNLINK = 'UNLINK',
 }
+
+/** Origen del evento: una persona, el motor de IA de HelpScan o un proceso automático del sistema. */
+export enum AuditActorType {
+  USER = 'USER',
+  AI = 'AI',
+  SYSTEM = 'SYSTEM',
+}
+
+/** Nombre con el que se registran en auditoría las acciones ejecutadas por la IA. */
+export const AI_ACTOR_NAME = 'Helpscan AI';
 
 export const AuditActionLabel: Record<AuditAction, string> = {
   [AuditAction.CREATE]: 'Crear',
@@ -37,6 +51,10 @@ export const AuditActionLabel: Record<AuditAction, string> = {
   [AuditAction.DOWNLOAD]: 'Descargar archivo',
   [AuditAction.PROCESS_DOCUMENT]: 'Procesar documento con IA',
   [AuditAction.AI_QUERY]: 'Consulta inteligente',
+  [AuditAction.VALIDATE]: 'Validar documento',
+  [AuditAction.REJECT]: 'Rechazar documento',
+  [AuditAction.LINK]: 'Asociar documentos',
+  [AuditAction.UNLINK]: 'Desasociar documentos',
 };
 
 export const EntityLabel: Record<string, string> = {
@@ -49,6 +67,8 @@ export const EntityLabel: Record<string, string> = {
   NotificationPreference: 'preferencia de notificación',
   Document: 'documento',
   Client: 'cliente',
+  DocumentLink: 'vínculo entre documentos',
+  ConciliationTemplate: 'tipo de conciliación',
   FtpDevice: 'equipo HP / acceso FTP',
   CompanyEmailChannel: 'canal de correo electrónico (IMAP)',
   EmailMessage: 'correo electrónico recibido',
@@ -89,6 +109,14 @@ export function buildAuditDescription(
       return `Procesamiento inteligente de ${entityLabel}`;
     case AuditAction.AI_QUERY:
       return `Consulta IA realizada`;
+    case AuditAction.VALIDATE:
+      return `Se ha validado un ${entityLabel}`;
+    case AuditAction.REJECT:
+      return `Se ha rechazado un ${entityLabel}`;
+    case AuditAction.LINK:
+      return `Se han asociado documentos`;
+    case AuditAction.UNLINK:
+      return `Se ha quitado una asociación entre documentos`;
     default:
       return `Acción sobre ${entityLabel}`;
   }
@@ -129,6 +157,14 @@ export class AuditLog extends Model {
 
   @Column({ type: DataType.STRING, allowNull: true })
   declare userName: string;
+
+  @Column({
+    type: DataType.STRING(20),
+    allowNull: false,
+    defaultValue: AuditActorType.USER,
+    field: 'actor_type',
+  })
+  declare actorType: AuditActorType;
 
   @ForeignKey(() => Company)
   @Column({ type: DataType.INTEGER, allowNull: true, field: 'company_id' })

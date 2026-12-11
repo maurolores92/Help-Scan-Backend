@@ -1,6 +1,6 @@
-import { IsEnum, IsNumber, IsOptional, IsString } from 'class-validator';
+import { IsDateString, IsEnum, IsNumber, IsOptional, IsString } from 'class-validator';
 import { Type } from 'class-transformer';
-import { AuditAction } from '../audit.model';
+import { AuditAction, AuditActorType } from '../audit.model';
 
 export class QueryAuditDto {
   @IsOptional()
@@ -19,6 +19,19 @@ export class QueryAuditDto {
   @Type(() => Number)
   @IsNumber()
   userId?: number;
+
+  /** Origen del evento: acción manual de un usuario, de Helpscan AI o del sistema. */
+  @IsOptional()
+  @IsEnum(AuditActorType)
+  actorType?: AuditActorType;
+
+  @IsOptional()
+  @IsDateString()
+  dateFrom?: string;
+
+  @IsOptional()
+  @IsDateString()
+  dateTo?: string;
 
   @IsOptional()
   @Type(() => Number)

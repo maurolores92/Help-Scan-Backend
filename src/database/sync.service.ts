@@ -37,6 +37,7 @@ export class SyncService implements OnModuleInit {
       'Document',
       'DocumentFormRecord',
       'DocumentLink',
+      'ConciliationTemplate',
       'CompanyEmailChannel',
       'EmailMessage',
       'CompanyWhatsappChannel',
@@ -77,6 +78,9 @@ export class SyncService implements OnModuleInit {
     await this.ensureClientSchemaColumns();
     await this.ensureWhatsappSchemaColumns();
     await this.ensureEmailSchemaColumns();
+    await this.ensureAuditSchemaColumns();
+    await this.ensureConciliationTemplateScope();
+    await this.ensureConciliationTemplateIndexes();
     await this.ensureUserChannelsMigration();
     await this.ensureIndexes();
 
@@ -217,6 +221,7 @@ export class SyncService implements OnModuleInit {
       `ALTER TABLE "clients" ALTER COLUMN "tax_id" DROP NOT NULL;`,
       `ALTER TABLE "clients" ALTER COLUMN "normalized_tax_id" DROP NOT NULL;`,
       `ALTER TABLE "clients" ADD COLUMN IF NOT EXISTS "trade_name" VARCHAR(200) DEFAULT NULL;`,
+      `ALTER TABLE "clients" ADD COLUMN IF NOT EXISTS "is_carrier" BOOLEAN NOT NULL DEFAULT FALSE;`,
       `ALTER TABLE "clients" ADD COLUMN IF NOT EXISTS "tax_id_type" VARCHAR(20) DEFAULT NULL;`,
       `ALTER TABLE "clients" ADD COLUMN IF NOT EXISTS "iibb_number" VARCHAR(40) DEFAULT NULL;`,
       `ALTER TABLE "clients" ADD COLUMN IF NOT EXISTS "iibb_condition" VARCHAR(60) DEFAULT NULL;`,
@@ -268,6 +273,82 @@ export class SyncService implements OnModuleInit {
       `ALTER TABLE "company_email_channels" ADD COLUMN IF NOT EXISTS "webhook_secret" VARCHAR(120) DEFAULT NULL;`,
     ];
 
+    for (const sql of statements) {
+      try {
+        await this.sequelize.query(sql);
+      } catch {}
+    }
+  }
+
+  /**
+   * Agrega `audits.actor_type` (USER | AI | SYSTEM). La primera vez clasifica los registros históricos:
+   * sin usuario → SYSTEM; extracciones y altas automáticas de clientes/proveedores → AI ("Helpscan AI").
+   */
+  private async ensureAuditSchemaColumns() {
+    try {
+      const [existing] = await this.sequelize.query(
+        `SELECT 1 FROM information_schema.columns WHERE table_name = 'audits' AND column_name = 'actor_type' LIMIT 1;`,
+      );
+      const statements = [
+        `ALTER TABLE "audits" ADD COLUMN IF NOT EXISTS "actor_type" VARCHAR(20) NOT NULL DEFAULT 'USER';`,
+        `CREATE INDEX IF NOT EXISTS "idx_audits_company_created" ON "audits" ("company_id", "created_at" DESC);`,
+        `CREATE INDEX IF NOT EXISTS "idx_audits_actor_type" ON "audits" ("actor_type");`,
+      ];
+      if (existing.length === 0) {
+        statements.push(
+          `UPDATE "audits" SET "actor_type" = 'SYSTEM' WHERE "user_id" IS NULL;`,
+          `UPDATE "audits" SET "actor_type" = 'AI', "user_name" = 'Helpscan AI'
+           WHERE "description" LIKE 'Extracción IA completada%'
+              OR "description" LIKE 'Se creó automáticamente el cliente%'
+              OR "description" LIKE 'Registró automáticamente al proveedor%'
+              OR "description" LIKE 'Marcó a % como proveedor (detectado en comprobante recibido)';`,
+        );
+      }
+      for (const sql of statements) {
+        await this.sequelize.query(sql);
+      }
+    } catch (error: any) {
+      this.logger.warn(
+        `No se pudo actualizar el esquema de auditoría: ${error.message}`,
+      );
+    }
+  }
+
+  /**
+   * Módulo de cada conciliación (Compras / Ventas). Al crear la columna, las existentes se
+   * clasifican por sus requisitos: si exigen una factura emitida por la empresa, son de Ventas.
+   */
+  private async ensureConciliationTemplateScope() {
+    try {
+      const [rows] = await this.sequelize.query(
+        `SELECT 1 FROM information_schema.columns WHERE table_name = 'conciliation_templates' AND column_name = 'circuit_scope';`,
+      );
+      if (rows.length > 0) return;
+
+      await this.sequelize.query(
+        `ALTER TABLE "conciliation_templates" ADD COLUMN "circuit_scope" VARCHAR(20) NOT NULL DEFAULT 'purchases';`,
+      );
+      await this.sequelize.query(
+        `UPDATE "conciliation_templates" SET "circuit_scope" = 'sales'
+         WHERE "is_default" = FALSE
+           AND "requirements" @> '[{"documentType": "factura", "fiscalDirection": "EMITTED"}]'::jsonb;`,
+      );
+      this.logger.log(
+        'Conciliaciones clasificadas por módulo (Compras / Ventas).',
+      );
+    } catch (error: any) {
+      this.logger.warn(
+        `No se pudo agregar el módulo de las conciliaciones: ${error.message}`,
+      );
+    }
+  }
+
+  /** Una sola plantilla precargada ("Conciliación de Compra") por compañía. */
+  private async ensureConciliationTemplateIndexes() {
+    const statements = [
+      `CREATE UNIQUE INDEX IF NOT EXISTS "idx_conciliation_templates_one_default" ON "conciliation_templates" ("company_id") WHERE "is_default" = TRUE;`,
+      `CREATE INDEX IF NOT EXISTS "idx_conciliation_templates_company_id" ON "conciliation_templates" ("company_id");`,
+    ];
     for (const sql of statements) {
       try {
         await this.sequelize.query(sql);

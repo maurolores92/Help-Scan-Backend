@@ -83,6 +83,7 @@ export class PlansController {
           plan: { id: 0, name: 'Super Admin Global', slug: 'superadmin', badgeColor: 'error' },
           useCustomLimits: false,
           users: { current: 0, max: null, unlimited: true, percentage: 0 },
+          pages: { current: 0, max: null, unlimited: true, percentage: 0 },
           documents: { current: 0, max: null, unlimited: true, percentage: 0 },
           storageMb: { current: 0, max: null, unlimited: true, percentage: 0, currentBytes: 0 },
           aiQueries: { current: 0, max: null, unlimited: true, percentage: 0, period: '', tokensUsed: 0, aiDocumentsProcessed: 0 },

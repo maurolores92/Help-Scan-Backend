@@ -21,6 +21,8 @@ import { NotificationsGateway } from '../notifications/notifications.gateway';
 import { SecurityService } from '../security/services/security.service';
 import { SecurityLoginEventType } from '../security/models/security-login-event.model';
 import { ensureTenantDirectories } from '../../common/utils/storage-path.util';
+import { AuditService } from '../audit/audit.service';
+import { AuditAction } from '../audit/audit.model';
 
 export interface AuthRequestMeta {
   ipAddress?: string | null;
@@ -36,6 +38,7 @@ export class AuthService {
     private jwtService: JwtService,
     @Optional() private readonly notificationsGateway?: NotificationsGateway,
     @Optional() private readonly securityService?: SecurityService,
+    @Optional() private readonly auditService?: AuditService,
   ) {}
 
   async signIn(data: SignInAuthDto, meta?: AuthRequestMeta): Promise<any> {
@@ -274,6 +277,16 @@ export class AuthService {
       activeSessionExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     } as any);
 
+    await this.auditService?.log({
+      action: AuditAction.CREATE,
+      entity: 'User',
+      entityId: newUser.id,
+      companyId: newUser.companyId ?? null,
+      userId: newUser.id,
+      payload: { email: newUser.email, username: newUser.username, role: userRole.slug },
+      description: `El usuario ${newUser.name} ${newUser.lastName} se registró por autoregistro`,
+    });
+
     const payload = {
       id: newUser.id,
       name: newUser.name,
@@ -509,6 +522,16 @@ export class AuthService {
       activeSessionId: sessionId,
       activeSessionExpiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000),
     } as any);
+
+    await this.auditService?.log({
+      action: AuditAction.CREATE,
+      entity: 'User',
+      entityId: newUser.id,
+      companyId: company.id,
+      userId: newUser.id,
+      payload: { email: newUser.email, username: newUser.username, role: userRole.slug, companyName: company.name },
+      description: `El usuario ${newUser.name} ${newUser.lastName} se registró con la prueba gratuita de '${company.name}'`,
+    });
 
     // 7. Generar token de sesión
     const payload = {

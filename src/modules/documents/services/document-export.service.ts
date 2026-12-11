@@ -1,4 +1,4 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { Injectable, Logger, Optional } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
 import type { Response } from 'express';
 import { existsSync, readFileSync } from 'fs';
@@ -16,6 +16,7 @@ import { AuditService } from '../../audit/audit.service';
 import { AuditAction } from '../../audit/audit.model';
 import { ExportDocumentsQueryDto } from '../dto/export-documents-query.dto';
 import { buildDocumentSearchWhere } from '../helpers/document-search.helper';
+import { DocumentVaultScopeService } from './document-vault-scope.service';
 import { resolveSafeStorageFilePath } from '../../../common/utils/storage-path.util';
 import { readDecryptedVaultFile } from '../../../common/utils/vault-crypto.util';
 
@@ -84,6 +85,7 @@ export class DocumentExportService {
     @InjectModel(Company)
     private readonly companyModel: typeof Company,
     private readonly auditService: AuditService,
+    @Optional() private readonly vaultScope?: DocumentVaultScopeService,
   ) {}
 
   private ensurePdfFonts(): void {
@@ -143,6 +145,10 @@ export class DocumentExportService {
 
     if (parsedIds.length > 0) {
       where[Op.and] = [...(where[Op.and] || []), { id: { [Op.in]: parsedIds } }];
+    } else if (query.excludeCompleteConciliations) {
+      // Igual que el listado: lo conciliado se exporta desde su conciliación, no desde "Todos".
+      const exclusion = await this.vaultScope?.buildCompleteConciliationExclusion(companyId);
+      if (exclusion) where[Op.and] = [...(where[Op.and] || []), exclusion];
     }
 
     const [docs, company] = await Promise.all([

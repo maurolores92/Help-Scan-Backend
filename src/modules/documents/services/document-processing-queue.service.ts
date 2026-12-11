@@ -30,7 +30,7 @@ import { SupplierRegistryService } from '../../clients/services/supplier-registr
 import { TenantQuotasService } from '../../plans/services/tenant-quotas.service';
 import { NotificationsService } from '../../notifications/notifications.service';
 import { AuditService } from '../../audit/audit.service';
-import { AuditAction } from '../../audit/audit.model';
+import { AuditAction, AuditActorType } from '../../audit/audit.model';
 import { DocumentLinksService } from './document-links.service';
 import { resolveSafeStorageFilePath } from '../../../common/utils/storage-path.util';
 
@@ -528,7 +528,8 @@ export class DocumentProcessingQueueService implements OnApplicationBootstrap {
       }
 
       await this.auditService.log({
-        action: AuditAction.UPDATE,
+        action: AuditAction.PROCESS_DOCUMENT,
+        actorType: AuditActorType.AI,
         entity: 'Document',
         entityId: doc.id,
         companyId: doc.companyId,

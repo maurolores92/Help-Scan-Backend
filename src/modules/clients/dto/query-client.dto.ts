@@ -22,6 +22,11 @@ export class QueryClientDto {
   @IsIn(['customer', 'supplier'])
   role?: 'customer' | 'supplier';
 
+  /** Filtra proveedores transportistas (sus facturas cuentan como "factura de transporte"). */
+  @IsOptional()
+  @IsBooleanString()
+  isCarrier?: string;
+
   @IsOptional()
   @Type(() => Number)
   @IsInt()

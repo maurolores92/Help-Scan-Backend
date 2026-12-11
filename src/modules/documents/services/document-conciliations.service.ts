@@ -2,7 +2,6 @@ import { ForbiddenException, Injectable } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
 import { Op } from 'sequelize';
 import { Document } from '../document.model';
-import { DocumentLink } from '../models/document-link.model';
 import { DocumentFormRecord } from '../models/document-form-record.model';
 import { Company } from '../../companies/company.model';
 import { Client } from '../../clients/client.model';
@@ -12,12 +11,12 @@ import {
 } from '../helpers/document-user-includes.helper';
 import { QueryDocumentDto } from '../dto/query-document.dto';
 import { buildDocumentSearchWhere } from '../helpers/document-search.helper';
-import { computeCompleteConciliationGroups } from '../helpers/purchase-circuit.helper';
 import {
   ConciliationGroupItem,
   buildConciliationGroupItems,
 } from '../helpers/conciliation-group.helper';
 import { DocumentLinksService } from './document-links.service';
+import { ConciliationEvaluationService } from '../../conciliation-templates/services/conciliation-evaluation.service';
 
 export interface PaginatedConciliationsResponse {
   data: ConciliationGroupItem[];
@@ -30,7 +29,8 @@ export interface PaginatedConciliationsResponse {
 }
 
 /**
- * Servicio dedicado a listar y paginar legajos de Conciliación Completa (`1 fila = 1 circuito 3-vías`),
+ * Servicio dedicado a listar y paginar legajos de Conciliación Completa según la plantilla elegida
+ * (`1 fila = 1 circuito`; por defecto "Conciliación de Compra"),
  * incluyendo los comprobantes extra conciliados (Recibos, NC/ND, Órdenes de Pago) dentro del legajo.
  */
 @Injectable()
@@ -38,9 +38,8 @@ export class DocumentConciliationsService {
   constructor(
     @InjectModel(Document)
     private readonly documentModel: typeof Document,
-    @InjectModel(DocumentLink)
-    private readonly documentLinkModel: typeof DocumentLink,
     private readonly documentLinksService: DocumentLinksService,
+    private readonly conciliationEvaluation: ConciliationEvaluationService,
   ) {}
 
   private assertValidCompanyScope(companyId?: number | null): number {
@@ -62,49 +61,19 @@ export class DocumentConciliationsService {
     const page = Math.max(1, Number(query.page) || 1);
     const limit = Math.min(100, Math.max(1, Number(query.limit) || 10));
 
-    // 1. Cargar grafo liviano completo de documentos y vínculos de la compañía
-    const [allCompanyDocs, allCompanyLinks] = await Promise.all([
-      this.documentModel.findAll({
-        where: { companyId: scopedCompanyId },
-        attributes: [
-          'id',
-          'documentType',
-          'documentNumber',
-          'documentDate',
-          'fiscalDirection',
-        ],
-        raw: true,
-      }) as unknown as Promise<
-        Array<{
-          id: number;
-          documentType: string | null;
-          documentNumber: string | null;
-          documentDate: string | null;
-          fiscalDirection: string | null;
-        }>
-      >,
-      this.documentLinkModel.findAll({
-        where: { companyId: scopedCompanyId },
-        attributes: [
-          'sourceDocumentId',
-          'targetDocumentId',
-          'linkType',
-          'createdAt',
-        ],
-        raw: true,
-      }) as unknown as Promise<
-        Array<{
-          sourceDocumentId: number;
-          targetDocumentId: number;
-          linkType: string;
-          createdAt?: Date | string | null;
-        }>
-      >,
-    ]);
-
-    const completeGroups = computeCompleteConciliationGroups(
-      allCompanyDocs,
-      allCompanyLinks,
+    // 1. Evaluar la plantilla de conciliación elegida sobre el grafo de vínculos de la compañía
+    // Los legajos de Ventas sin validar se ven en "Por Aprobar", no en su conciliación.
+    const {
+      groups: evaluatedGroups,
+      documentDateById: dateByDocId,
+      pendingApprovalKeys,
+    } = await this.conciliationEvaluation.evaluate(
+      scopedCompanyId,
+      query.conciliationTemplateId,
+    );
+    const wantsPending = query.conciliationApproval === 'PENDING';
+    const completeGroups = evaluatedGroups.filter(
+      (group) => pendingApprovalKeys.has(group.circuitKey) === wantsPending,
     );
 
     if (completeGroups.length === 0) {
@@ -212,11 +181,6 @@ export class DocumentConciliationsService {
     }
 
     // 3. Ordenar grupos por fecha de conciliación DESC antes de paginar
-    const dateByDocId = new Map<number, string | null>();
-    for (const d of allCompanyDocs) {
-      dateByDocId.set(Number(d.id), d.documentDate || null);
-    }
-
     const getGroupSortTimestamp = (g: (typeof filteredGroups)[number]) => {
       if (g.conciliationDate) {
         const ms = new Date(g.conciliationDate).getTime();

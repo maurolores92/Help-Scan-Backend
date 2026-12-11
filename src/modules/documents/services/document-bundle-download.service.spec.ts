@@ -4,6 +4,7 @@ import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
 import { DocumentBundleDownloadService } from './document-bundle-download.service';
+import { DocumentBundleContextService } from './document-bundle-context.service';
 import { DocumentLinkType } from '../models/document-link.model';
 import * as storagePathUtil from '../../../common/utils/storage-path.util';
 import * as vaultCryptoUtil from '../../../common/utils/vault-crypto.util';
@@ -89,6 +90,8 @@ describe('DocumentBundleDownloadService', () => {
     client: null,
   };
 
+  let conciliationEvaluation: any;
+
   beforeEach(() => {
     documentModel = {
       findOne: jest.fn(),
@@ -100,9 +103,14 @@ describe('DocumentBundleDownloadService', () => {
     auditService = {
       log: jest.fn().mockResolvedValue(undefined),
     };
+    const completePurchase = [{ status: 'COMPLETE', templateName: 'Conciliación de Compra' }];
+    conciliationEvaluation = {
+      evaluateMemberships: jest.fn().mockResolvedValue(
+        new Map([10, 20, 30].map((id) => [id, completePurchase])),
+      ),
+    };
     service = new DocumentBundleDownloadService(
-      documentModel,
-      documentLinkModel,
+      new DocumentBundleContextService(documentModel, documentLinkModel, conciliationEvaluation),
       auditService,
     );
   });
@@ -131,6 +139,7 @@ describe('DocumentBundleDownloadService', () => {
 
     expect(info.hasAssociations).toBe(true);
     expect(info.isCompleteConciliation).toBe(true);
+    expect(info.completedConciliations).toEqual(['Conciliación de Compra']);
     expect(info.totalDocuments).toBe(3);
     expect(info.singleFileName).toBe(
       'PROCOPIAS-SRL_FAC-A_00003-00044924_2026-12-02.pdf',
@@ -208,6 +217,8 @@ describe('DocumentBundleDownloadService', () => {
   });
 
   it('streams a valid ZIP archive with ordered administrative filenames', async () => {
+    // Factura + Remito asociados sin cerrar ninguna conciliación: el archivo se llama "ASOCIADOS".
+    conciliationEvaluation.evaluateMemberships.mockResolvedValue(new Map());
     const pdf1 = await createSamplePdfBuffer(1);
     const pdf2 = await createSamplePdfBuffer(1);
 

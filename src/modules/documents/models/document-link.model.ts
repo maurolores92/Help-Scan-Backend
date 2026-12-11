@@ -17,6 +17,7 @@ export enum DocumentLinkType {
   BILLING_FROM_DELIVERY = 'BILLING_FROM_DELIVERY',
   ORDER_FULFILLMENT = 'ORDER_FULFILLMENT',
   PAYMENT_EXECUTION = 'PAYMENT_EXECUTION',
+  FREIGHT_TRANSPORT = 'FREIGHT_TRANSPORT',
   GENERAL_RELATED = 'GENERAL_RELATED',
 }
 
@@ -33,6 +34,7 @@ export const DOCUMENT_LINK_TYPE_LABELS: Record<DocumentLinkType, string> = {
   [DocumentLinkType.BILLING_FROM_DELIVERY]: 'Facturación de Remito',
   [DocumentLinkType.ORDER_FULFILLMENT]: 'Cumplimiento de Orden / Presupuesto',
   [DocumentLinkType.PAYMENT_EXECUTION]: 'Medio de Pago de Orden / Recibo',
+  [DocumentLinkType.FREIGHT_TRANSPORT]: 'Flete / Transporte',
   [DocumentLinkType.GENERAL_RELATED]: 'Relación Documental',
 };
 

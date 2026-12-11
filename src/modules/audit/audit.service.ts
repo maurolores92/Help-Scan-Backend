@@ -5,6 +5,8 @@ import {
   AuditLog,
   AuditAction,
   AuditActionLabel,
+  AuditActorType,
+  AI_ACTOR_NAME,
   buildAuditDescription,
 } from './audit.model';
 import { Users } from '../users/users.model';
@@ -26,7 +28,37 @@ export interface CreateAuditLogDto {
   payload?: Record<string, any>;
   ipAddress?: string;
   description?: string;
+  /**
+   * Origen del evento. Si se omite: `USER` cuando hay `userId`, `SYSTEM` cuando no.
+   * Con `AI` el registro queda a nombre de "Helpscan AI"; el `userId` informado (si lo hay)
+   * se guarda en el payload como el usuario que disparó el proceso.
+   */
+  actorType?: AuditActorType;
 }
+
+const ENTITY_ALIASES: Record<string, string[]> = {
+  User: ['User', 'users', 'user'],
+  Role: ['Role', 'roles', 'role'],
+  Company: ['Company', 'companies', 'company'],
+  Plan: ['Plan', 'plans', 'plan'],
+  Document: ['Document', 'documents', 'document'],
+  DocumentLink: ['DocumentLink', 'document_links', 'documentlink'],
+  Client: ['Client', 'clients', 'client'],
+  ConciliationTemplate: ['ConciliationTemplate'],
+  FtpDevice: ['FtpDevice', 'ftp_devices', 'ftpdevice'],
+  Channel: [
+    'CompanyEmailChannel',
+    'EmailMessage',
+    'CompanyWhatsappChannel',
+    'WhatsappMessage',
+    'CompanyTelegramChannel',
+    'TelegramMessage',
+  ],
+  Permission: ['Permission', 'permissions', 'permission'],
+  Notification: ['Notification', 'notifications', 'notification'],
+};
+
+const PLATFORM_ONLY_FILTERS = ['Company', 'Plan', 'Permission'];
 
 const PLATFORM_ONLY_ENTITIES = [
   'Company',
@@ -105,20 +137,28 @@ export class AuditService {
         data.description,
       );
       const actionLabel = AuditActionLabel[data.action] ?? data.action;
+      const actorType =
+        data.actorType ??
+        (data.userId ? AuditActorType.USER : AuditActorType.SYSTEM);
+      const isAiActor = actorType === AuditActorType.AI;
 
-      let finalUserName = data.userName;
+      let finalUserName = isAiActor ? undefined : data.userName;
       let finalCompanyId = data.companyId ?? null;
       const isGlobalEntity = ['plan', 'plans', 'permission', 'permissions'].includes(
         String(data.entity || '').toLowerCase(),
       );
 
-      if (data.userId && (!finalUserName || finalCompanyId === null)) {
+      let triggeredBy: { userId: number; userName: string } | null = null;
+      if (data.userId && (isAiActor || !finalUserName || finalCompanyId === null)) {
         const user = await Users.findByPk(data.userId, {
           include: [{ model: Role, as: 'role', attributes: ['slug'] }],
         });
         if (user) {
-          if (!finalUserName) {
-            finalUserName = `${user.name || ''} ${user.lastName || ''}`.trim();
+          const resolvedName = `${user.name || ''} ${user.lastName || ''}`.trim();
+          if (isAiActor) {
+            triggeredBy = { userId: user.id, userName: resolvedName };
+          } else if (!finalUserName) {
+            finalUserName = resolvedName;
           }
           const actorIsSuperAdmin =
             String(user.username || '').toLowerCase() === 'superadmin' ||
@@ -134,18 +174,21 @@ export class AuditService {
         finalCompanyId = null;
       }
 
+      const payload = triggeredBy
+        ? { ...(data.payload ?? {}), triggeredBy }
+        : data.payload;
+
       await this.auditLogModel.create({
         companyId: finalCompanyId,
-        userId: data.userId ?? null,
-        userName: finalUserName ?? null,
+        userId: isAiActor ? null : (data.userId ?? null),
+        userName: isAiActor ? AI_ACTOR_NAME : (finalUserName ?? null),
+        actorType,
         action: data.action,
         actionLabel,
         description,
         entity: data.entity,
         entityId: data.entityId != null ? String(data.entityId) : null,
-        payload: data.payload
-          ? JSON.stringify(this.sanitizePayload(data.payload))
-          : null,
+        payload: payload ? JSON.stringify(this.sanitizePayload(payload)) : null,
         ipAddress: data.ipAddress ?? null,
       });
     } catch (error) {
@@ -185,23 +228,13 @@ export class AuditService {
     }
 
     if (query.entity) {
-      const entityMap: Record<string, string[]> = {
-        User: ['User', 'users', 'user'],
-        Role: ['Role', 'roles', 'role'],
-        Company: ['Company', 'companies', 'company'],
-        Plan: ['Plan', 'plans', 'plan'],
-        Document: ['Document', 'documents', 'document'],
-        Permission: ['Permission', 'permissions', 'permission'],
-        Notification: ['Notification', 'notifications', 'notification'],
-      };
-
-      if (!superAdmin && ['Company', 'Plan', 'Permission'].includes(query.entity)) {
+      if (!superAdmin && PLATFORM_ONLY_FILTERS.includes(query.entity)) {
         return { data: [], total: 0, limit: query.limit ?? 50, offset: query.offset ?? 0 };
       }
 
       andConditions.push({
-        entity: entityMap[query.entity]
-          ? { [Op.in]: entityMap[query.entity] }
+        entity: ENTITY_ALIASES[query.entity]
+          ? { [Op.in]: ENTITY_ALIASES[query.entity] }
           : query.entity,
       });
     }
@@ -209,6 +242,13 @@ export class AuditService {
     if (query.entityId) andConditions.push({ entityId: query.entityId });
     if (query.action) andConditions.push({ action: query.action });
     if (query.userId) andConditions.push({ userId: Number(query.userId) });
+    if (query.actorType) andConditions.push({ actorType: query.actorType });
+    if (query.dateFrom) {
+      andConditions.push({ createdAt: { [Op.gte]: this.startOfDay(query.dateFrom) } });
+    }
+    if (query.dateTo) {
+      andConditions.push({ createdAt: { [Op.lte]: this.endOfDay(query.dateTo) } });
+    }
 
     if (query.search && query.search.trim()) {
       const search = query.search.trim();
@@ -265,6 +305,34 @@ export class AuditService {
     });
 
     return { data: rows, total: count, limit, offset };
+  }
+
+  /**
+   * Usuarios que pueden figurar como autores en el filtro "Usuario" de la auditoría:
+   * los de la compañía para un tenant, los de plataforma (sin compañía) para el Super Admin.
+   */
+  async findActors(actorUser?: any) {
+    const companyId = isPlatformSuperAdmin(actorUser)
+      ? null
+      : requireTenantCompanyId(actorUser);
+
+    return Users.findAll({
+      where: { companyId },
+      attributes: ['id', 'name', 'lastName', 'email'],
+      order: [
+        ['name', 'ASC'],
+        ['lastName', 'ASC'],
+      ],
+    });
+  }
+
+  /** Un `YYYY-MM-DD` cubre el día calendario completo (hora local del servidor). */
+  private startOfDay(value: string): Date {
+    return new Date(value.length === 10 ? `${value}T00:00:00` : value);
+  }
+
+  private endOfDay(value: string): Date {
+    return new Date(value.length === 10 ? `${value}T23:59:59.999` : value);
   }
 
   async findByEntity(entity: string, entityId: string, actorUser?: any, limit = 20) {

@@ -180,7 +180,7 @@ export class UsersLifecycleService {
         companyId: adminCompanyId,
         payload: toPlainUserRecord(user),
         userId: createdByAdminId || undefined,
-        description: `Se ha creado el usuario ${user.name ?? ''} ${user.lastName ?? ''}`.trim(),
+        description: `Se creó manualmente el usuario ${`${user.name ?? ''} ${user.lastName ?? ''}`.trim()}${createdUser?.role?.name ? ` con rol '${createdUser.role.name}'` : ''}`,
       });
 
       await this.notificationsService.dispatch({

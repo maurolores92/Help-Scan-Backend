@@ -8,10 +8,7 @@ import { Users, UserStatus } from '../../users/users.model';
 import { Document } from '../../documents/document.model';
 import { FtpDevice, FtpDeviceStatus } from '../../ftp-devices/ftp-device.model';
 import { CompanyEmailChannel } from '../../channels/models/company-email-channel.model';
-import {
-  CompanyWhatsappChannel,
-  WhatsappConnectionStatus,
-} from '../../channels/models/company-whatsapp-channel.model';
+import { CompanyWhatsappChannel } from '../../channels/models/company-whatsapp-channel.model';
 import { CompanyTelegramChannel } from '../../channels/models/company-telegram-channel.model';
 import {
   buildQuotaMetric,
@@ -22,6 +19,7 @@ import {
   resolveCompanyEffectiveLimits,
 } from '../helpers/quota-calculator.helper';
 import { ExchangeRateService } from './exchange-rate.service';
+import { buildChannelsStatusSummary } from '../helpers/channels-status.builder';
 
 /**
  * Servicio especializado en el cálculo agregado y sin N+1 del resumen de cuotas
@@ -204,21 +202,17 @@ export class CompanyQuotaSummaryService {
       const docStats = docStatsMap.get(company.id) ?? { count: 0, bytes: 0 };
       const aiStats = aiUsageMap.get(company.id) ?? { queries: 0, tokens: 0, docsProcessed: 0, pagesCount: 0 };
       const currentStorageMb = bytesToMegabytes(docStats.bytes);
-      const maxStoredFiles = limits.maxDocuments ?? limits.maxPages;
       const effectiveStorageMax =
-        limits.maxStorageMb ?? calcStorageMbFromDocuments(maxStoredFiles);
+        limits.maxStorageMb ?? calcStorageMbFromDocuments(limits.maxPages);
 
       const storageMetric = buildQuotaMetric(currentStorageMb, effectiveStorageMax);
       const aiMetric = buildQuotaMetric(aiStats.queries, limits.maxAiQueriesMonthly);
-      const storedDocsMetric = buildQuotaMetric(docStats.count, maxStoredFiles);
-      const pagesMetric = buildQuotaMetric(
-        aiStats.pagesCount,
-        limits.maxPages ?? limits.maxDocuments,
-      );
-      const unitPriceArs = Number(limits.pricePerProcessedDocumentArs || 0);
-      const additionalCostArs = Number(
-        (aiStats.docsProcessed * unitPriceArs).toFixed(2),
-      );
+      // El plan se mide en hojas cargadas en el mes; los archivos guardados no tienen tope propio.
+      const storedDocsMetric = buildQuotaMetric(docStats.count, null);
+      const pagesMetric = buildQuotaMetric(aiStats.pagesCount, limits.maxPages);
+      // Al llegar al tope de hojas se bloquea la carga: no hay cargo adicional por consumo.
+      const unitPriceArs = 0;
+      const additionalCostArs = 0;
       const rawPlanPrice = Number(company.plan?.priceMonthly || 0);
       const planCurrency = (company.plan?.currency ||
         (rawPlanPrice === 0 ? 'ARS' : 'USD')) as 'ARS' | 'USD';
@@ -254,7 +248,7 @@ export class CompanyQuotaSummaryService {
         totalDocumentsProcessed: company.totalDocumentsProcessed ?? 0,
         processingBilling: {
           period,
-          processedCount: aiStats.docsProcessed,
+          processedCount: aiStats.pagesCount,
           unitPriceArs,
           additionalCostArs,
           planBasePriceArs,
@@ -265,40 +259,11 @@ export class CompanyQuotaSummaryService {
         },
         activeDocumentsCount: docStats.count,
         activeFtpDevicesCount: ftpDeviceCountMap.get(company.id) ?? 0,
-        channels: (() => {
-          const enabledModules = Array.isArray(company.enabledModules)
-            ? company.enabledModules
-            : [];
-          const emailCh = emailChannelMap.get(company.id);
-          const waCh = whatsappChannelMap.get(company.id);
-          const tgCh = telegramChannelMap.get(company.id);
-          const waEnabled = enabledModules.includes('whatsapp');
-          const emailEnabled = enabledModules.includes('email');
-          const tgEnabled = enabledModules.includes('telegram');
-
-          return {
-            enabledModules,
-            whatsapp: {
-              enabledInPlan: waEnabled,
-              configured: Boolean(waCh),
-              active:
-                waEnabled &&
-                Boolean(waCh?.isActive) &&
-                waCh?.connectionStatus === WhatsappConnectionStatus.CONNECTED,
-              status: waCh?.connectionStatus || 'DISCONNECTED',
-            },
-            email: {
-              enabledInPlan: emailEnabled,
-              configured: Boolean(emailCh),
-              active: emailEnabled && Boolean(emailCh?.isActive),
-            },
-            telegram: {
-              enabledInPlan: tgEnabled,
-              configured: Boolean(tgCh),
-              active: tgEnabled && Boolean(tgCh?.isActive),
-            },
-          };
-        })(),
+        channels: buildChannelsStatusSummary(company.enabledModules, {
+          email: emailChannelMap.get(company.id),
+          whatsapp: whatsappChannelMap.get(company.id),
+          telegram: telegramChannelMap.get(company.id),
+        }),
       });
     }
 

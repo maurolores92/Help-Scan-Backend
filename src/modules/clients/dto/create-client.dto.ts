@@ -122,4 +122,9 @@ export class CreateClientDto {
   @IsOptional()
   @IsBoolean()
   isSupplier?: boolean;
+
+  /** El proveedor es transportista: sus facturas cuentan como factura de transporte en las conciliaciones. */
+  @IsOptional()
+  @IsBoolean()
+  isCarrier?: boolean;
 }

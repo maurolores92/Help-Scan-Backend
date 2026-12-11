@@ -1,11 +1,10 @@
 import { DocumentConciliationsService } from './document-conciliations.service';
-import { DocumentLinkType } from '../models/document-link.model';
 
 describe('DocumentConciliationsService', () => {
   const companyId = 5;
   let documentModel: any;
-  let documentLinkModel: any;
   let documentLinksService: any;
+  let conciliationEvaluation: any;
   let service: DocumentConciliationsService;
 
   const legajo1Docs = [
@@ -122,67 +121,78 @@ describe('DocumentConciliationsService', () => {
     },
   ];
 
+  const leg = (key: string, label: string, documentIds: number[]) => ({
+    key,
+    label,
+    documentIds,
+  });
+
+  /** Legajo de compra (OC → Remito → Factura + Recibo) y legajo de venta (OC → Remito → Factura). */
+  const purchaseGroup = {
+    circuitKey: 'circuit-1',
+    coreDocumentIds: [1, 2, 3],
+    extraDocumentIds: [4],
+    allDocumentIds: [1, 2, 3, 4],
+    conciliationDate: '2026-12-02T18:00:00.000Z',
+    legs: [
+      leg('oc', 'Nº de OC', [1]),
+      leg('remito', 'Nº de Remito', [2]),
+      leg('factura', 'Nº de Factura', [3]),
+    ],
+    missingKeys: [],
+  };
+  const salesGroup = {
+    circuitKey: 'circuit-10',
+    coreDocumentIds: [10, 11, 12],
+    extraDocumentIds: [],
+    allDocumentIds: [10, 11, 12],
+    conciliationDate: '2026-10-03T10:00:00.000Z',
+    legs: [
+      leg('oc', 'Nº de OC', [10]),
+      leg('remito', 'Nº de Remito', [11]),
+      leg('factura', 'Nº de Factura', [12]),
+    ],
+    missingKeys: [],
+  };
+
+  const mockEvaluation = (pendingApprovalKeys: string[] = []) => {
+    conciliationEvaluation.evaluate.mockResolvedValue({
+      templateId: 1,
+      groups: [purchaseGroup, salesGroup],
+      documentDateById: new Map(),
+      pendingApprovalKeys: new Set(pendingApprovalKeys),
+    });
+  };
+
   beforeEach(() => {
     documentModel = {
-      findAll: jest.fn(),
-    };
-    documentLinkModel = {
       findAll: jest.fn(),
     };
     documentLinksService = {
       enrichDocumentsWithBalances: jest.fn(async (_companyId, docs) => docs),
     };
+    conciliationEvaluation = {
+      evaluate: jest.fn(),
+    };
     service = new DocumentConciliationsService(
       documentModel,
-      documentLinkModel,
       documentLinksService,
+      conciliationEvaluation,
     );
   });
 
-  it('paginates by legajo without splitting circuits and builds exact columns (Emisor, Receptor, OC, Remito, Factura, Extras, Validado)', async () => {
-    const allDocs = [...legajo1Docs, ...legajo2Docs];
-    documentModel.findAll
-      .mockResolvedValueOnce(allDocs) // lightweight company docs
-      .mockResolvedValueOnce(legajo1Docs); // hydrated page 1 docs
+  it('pagina por legajo sin partir circuitos y arma las columnas del legajo', async () => {
+    // Arrange
+    mockEvaluation();
+    documentModel.findAll.mockResolvedValueOnce(legajo1Docs);
 
-    documentLinkModel.findAll.mockResolvedValue([
-      {
-        sourceDocumentId: 2,
-        targetDocumentId: 1,
-        linkType: DocumentLinkType.ORDER_FULFILLMENT,
-        createdAt: '2026-12-01T12:00:00.000Z',
-      },
-      {
-        sourceDocumentId: 3,
-        targetDocumentId: 2,
-        linkType: DocumentLinkType.BILLING_FROM_DELIVERY,
-        createdAt: '2026-12-02T18:00:00.000Z',
-      },
-      {
-        sourceDocumentId: 4,
-        targetDocumentId: 3,
-        linkType: DocumentLinkType.PAYMENT_IMPUTATION,
-        createdAt: '2026-12-03T10:00:00.000Z',
-      },
-      {
-        sourceDocumentId: 11,
-        targetDocumentId: 10,
-        linkType: DocumentLinkType.ORDER_FULFILLMENT,
-        createdAt: '2026-10-02T10:00:00.000Z',
-      },
-      {
-        sourceDocumentId: 12,
-        targetDocumentId: 11,
-        linkType: DocumentLinkType.BILLING_FROM_DELIVERY,
-        createdAt: '2026-10-03T10:00:00.000Z',
-      },
-    ]);
-
+    // Act
     const res = await service.findCompleteConciliations(companyId, {
       page: 1,
       limit: 1,
     });
 
+    // Assert
     expect(res.meta).toEqual({
       totalItems: 2,
       totalPages: 2,
@@ -190,22 +200,53 @@ describe('DocumentConciliationsService', () => {
       itemsPerPage: 1,
     });
     expect(res.data).toHaveLength(1);
-
     const item = res.data[0];
     expect(item.circuitKey).toBe('circuit-1');
     expect(item.primaryDocumentId).toBe(3);
     expect(item.conciliationDate).toBe('2026-12-02T18:00:00.000Z');
     expect(item.issuerName).toBe('PROCOPIAS S.R.L.');
     expect(item.recipientName).toBe('HELP COPIES S.R.L.');
-    expect(item.legs.orders[0].documentNumber).toBe('00045');
-    expect(item.legs.deliveries[0].documentNumber).toBe('00001-00001234');
-    expect(item.legs.invoices[0].documentNumber).toBe('00003-00044924');
-    expect(item.legs.extras).toHaveLength(1);
+    expect(
+      item.requirementLegs.map((l) => l.documents[0]?.documentNumber),
+    ).toEqual(['00045', '00001-00001234', '00003-00044924']);
     expect(item.legs.extras[0].documentType).toBe('recibo');
     expect(item.totalInvoicedAmount).toBe(121000);
     expect(item.validatedCount).toBe(3);
     expect(item.totalCount).toBe(4);
     expect(item.allValidated).toBe(false);
     expect(item.documents.map((d) => d.id)).toEqual([1, 2, 3, 4]);
+  });
+
+  it('no muestra en la conciliación los legajos de ventas pendientes de aprobación', async () => {
+    // Arrange
+    mockEvaluation(['circuit-10']);
+    documentModel.findAll.mockResolvedValueOnce(legajo1Docs);
+
+    // Act
+    const res = await service.findCompleteConciliations(companyId, {
+      page: 1,
+      limit: 10,
+    });
+
+    // Assert
+    expect(res.meta.totalItems).toBe(1);
+    expect(res.data.map((item) => item.circuitKey)).toEqual(['circuit-1']);
+  });
+
+  it('lista en "Por Aprobar" solo los legajos de ventas sin validación humana', async () => {
+    // Arrange
+    mockEvaluation(['circuit-10']);
+    documentModel.findAll.mockResolvedValueOnce(legajo2Docs);
+
+    // Act
+    const res = await service.findCompleteConciliations(companyId, {
+      page: 1,
+      limit: 10,
+      conciliationApproval: 'PENDING',
+    });
+
+    // Assert
+    expect(res.meta.totalItems).toBe(1);
+    expect(res.data.map((item) => item.circuitKey)).toEqual(['circuit-10']);
   });
 });

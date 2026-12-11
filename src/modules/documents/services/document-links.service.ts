@@ -3,6 +3,7 @@ import {
   ForbiddenException,
   Injectable,
   NotFoundException,
+  Optional,
 } from '@nestjs/common';
 import { InjectModel } from '@nestjs/sequelize';
 import { Op } from 'sequelize';
@@ -22,25 +23,22 @@ import {
   toNumericAmount,
 } from '../helpers/document-balance.helper';
 import {
-  MatchableDocumentCandidate,
   buildLinkedSummariesForDocument,
   evaluateCounterpartyCompatibility,
-  normalizeVoucherCode,
   resolveLinkDirectionAndType,
   scoreMatchCandidate,
 } from '../helpers/document-matching.helper';
-import {
-  NOT_APPLICABLE_CIRCUIT,
-  PurchaseCircuitSummary,
-  computePurchaseCircuits,
-} from '../helpers/purchase-circuit.helper';
 import {
   BatchDocumentLinksDto,
   CreateDocumentLinkDto,
   UpdateDocumentLinkDto,
 } from '../dto/document-link.dto';
+import { toMatchCandidate } from '../helpers/document-match-candidate.mapper';
+import { selectUnambiguousExactSuggestions } from '../helpers/auto-exact-link-selection.helper';
+import { FreightLinkPlannerService } from './freight-link-planner.service';
+import { ConciliationEvaluationService } from '../../conciliation-templates/services/conciliation-evaluation.service';
 import { AuditService } from '../../audit/audit.service';
-import { AuditAction } from '../../audit/audit.model';
+import { AuditAction, AuditActorType } from '../../audit/audit.model';
 
 const DOC_SUMMARY_ATTRIBUTES = [
   'id',
@@ -88,6 +86,8 @@ export class DocumentLinksService {
     @InjectModel(Document)
     private readonly documentModel: typeof Document,
     private readonly auditService: AuditService,
+    @Optional() private readonly freightLinkPlanner?: FreightLinkPlannerService,
+    @Optional() private readonly conciliationEvaluation?: ConciliationEvaluationService,
   ) {}
 
   private assertCompanyScope(companyId?: number | null): number {
@@ -107,38 +107,6 @@ export class DocumentLinksService {
       throw new NotFoundException(`Documento #${id} no encontrado en tu compañía.`);
     }
     return doc;
-  }
-
-  private toMatchCandidate(doc: any): MatchableDocumentCandidate {
-    const plain = typeof doc?.toJSON === 'function' ? doc.toJSON() : doc;
-    return {
-      id: plain.id,
-      documentType: plain.documentType,
-      documentLetter: plain.documentLetter,
-      fiscalDirection: plain.fiscalDirection || null,
-      pointOfSale: plain.pointOfSale,
-      documentNumber: plain.documentNumber,
-      referenceNumber: plain.referenceNumber,
-      purchaseOrderNumber: plain.purchaseOrderNumber,
-      documentDate: plain.documentDate,
-      issuerTaxId: plain.issuerTaxId,
-      issuerName: plain.issuerName,
-      recipientTaxId: plain.recipientTaxId,
-      recipientName: plain.recipientName,
-      clientId: plain.clientId,
-      supplierId: plain.supplierId ?? null,
-      currency: plain.currency,
-      totalAmount: plain.totalAmount,
-      paymentStatus: plain.paymentStatus,
-      status: plain.status,
-      items: Array.isArray(plain.items)
-        ? plain.items
-        : Array.isArray(plain.extractedData?.items)
-          ? plain.extractedData.items
-          : null,
-      formData: plain.formRecord?.formData || null,
-      extractedAttributes: plain.extractedData?.attributes || null,
-    };
   }
 
   private serializeRelatedDoc(doc: any) {
@@ -290,7 +258,7 @@ export class DocumentLinksService {
           })
         : [];
 
-    const docCandidate = this.toMatchCandidate(doc);
+    const docCandidate = toMatchCandidate(doc);
     const suggestions: any[] = [];
 
     for (const candidate of candidates) {
@@ -313,7 +281,7 @@ export class DocumentLinksService {
 
       const scored = scoreMatchCandidate(
         docCandidate,
-        this.toMatchCandidate(candidate),
+        toMatchCandidate(candidate),
         candidateBalance.isTrackable ? candidateBalance.remainingBalance : null,
       );
       if (!scored) continue;
@@ -347,43 +315,13 @@ export class DocumentLinksService {
   }
 
   /**
-   * Calcula el mapa de estado del circuito 3-vías (OC + Remito + Factura) para todos los
-   * documentos de la compañía, soportando vínculos indirectos (ej. OC <-> Remito <-> Factura).
-   */
-  async getCompanyPurchaseCircuits(
-    companyId: number,
-  ): Promise<Map<number, PurchaseCircuitSummary>> {
-    const scopedCompanyId = this.assertCompanyScope(companyId);
-    const [companyDocs, companyLinks] = await Promise.all([
-      this.documentModel.findAll({
-        where: { companyId: scopedCompanyId },
-        attributes: [
-          'id',
-          'documentType',
-          'documentNumber',
-          'documentDate',
-          'fiscalDirection',
-        ],
-        raw: true,
-      }),
-      this.documentLinkModel.findAll({
-        where: { companyId: scopedCompanyId },
-        attributes: ['sourceDocumentId', 'targetDocumentId', 'linkType'],
-        raw: true,
-      }),
-    ]);
-
-    return computePurchaseCircuits(companyDocs as any[], companyLinks as any[]);
-  }
-
-  /**
    * Enriquece un listado paginado de documentos con conteo de vínculos,
-   * resumen de saldo pendiente, saldo disponible por imputar y estado del circuito 3-vías.
+   * resumen de saldo pendiente, saldo disponible por imputar y las conciliaciones en las que participa.
    */
   async enrichDocumentsWithBalances(companyId: number, docs: Document[]) {
     if (!docs || docs.length === 0) return [];
     const docIds = docs.map((d) => d.id);
-    const [links, purchaseCircuits] = await Promise.all([
+    const [links, conciliationsByDocId] = await Promise.all([
       this.documentLinkModel.findAll({
         where: {
           companyId,
@@ -394,9 +332,9 @@ export class DocumentLinksService {
           { model: Document, as: 'targetDocument', attributes: COMPACT_LINK_DOC_ATTRIBUTES },
         ],
       }),
-      this.getCompanyPurchaseCircuits(companyId).catch(
-        () => new Map<number, PurchaseCircuitSummary>(),
-      ),
+      this.conciliationEvaluation
+        ? this.conciliationEvaluation.evaluateMemberships(companyId).catch(() => null)
+        : Promise.resolve(null),
     ]);
 
     const linksByDocId = new Map<number, any[]>();
@@ -428,7 +366,7 @@ export class DocumentLinksService {
         ...plainDoc,
         linkedCount: docLinks.length,
         linkedSummary: buildLinkedSummariesForDocument(doc.id, docLinks),
-        purchaseCircuit: purchaseCircuits.get(doc.id) || NOT_APPLICABLE_CIRCUIT,
+        conciliations: conciliationsByDocId?.get(doc.id) ?? [],
         balanceSummary: computeDocumentBalanceSummary({
           documentId: doc.id,
           documentType: doc.documentType,
@@ -487,8 +425,8 @@ export class DocumentLinksService {
 
     const warnings: string[] = [];
     const compat = evaluateCounterpartyCompatibility(
-      this.toMatchCandidate(sourceDoc),
-      this.toMatchCandidate(targetDoc),
+      toMatchCandidate(sourceDoc),
+      toMatchCandidate(targetDoc),
     );
     if (!compat.compatible) {
       warnings.push(
@@ -545,14 +483,23 @@ export class DocumentLinksService {
 
     const targetBalanceSummary = await this.recalculateDocumentBalance(targetDoc.id, scopedCompanyId);
 
+    const isAiMatch = created.matchSource === DocumentLinkMatchSource.AUTO_EXACT;
     await this.auditService.log({
-      action: AuditAction.UPDATE,
+      action: AuditAction.LINK,
+      actorType: isAiMatch ? AuditActorType.AI : AuditActorType.USER,
       entity: 'DocumentLink',
       entityId: created.id,
       companyId: scopedCompanyId,
-      userId: actorUserId,
-      description: `Vínculo ${finalLinkType} creado entre doc #${sourceDoc.id} y doc #${targetDoc.id}`,
-      payload: { appliedAmount: finalAppliedAmount, warnings },
+      userId: actorUserId || undefined,
+      description: `${isAiMatch ? 'Asociación automática' : 'Asociación'} '${DOCUMENT_LINK_TYPE_LABELS[finalLinkType] ?? finalLinkType}' entre '${sourceDoc.originalName}' (#${sourceDoc.id}) y '${targetDoc.originalName}' (#${targetDoc.id})`,
+      payload: {
+        sourceDocumentId: sourceDoc.id,
+        targetDocumentId: targetDoc.id,
+        linkType: finalLinkType,
+        matchSource: created.matchSource,
+        appliedAmount: finalAppliedAmount,
+        warnings,
+      },
     });
 
     return {
@@ -661,12 +608,18 @@ export class DocumentLinksService {
     const targetBalanceSummary = await this.recalculateDocumentBalance(targetId, scopedCompanyId);
 
     await this.auditService.log({
-      action: AuditAction.DELETE,
+      action: AuditAction.UNLINK,
       entity: 'DocumentLink',
       entityId: linkId,
       companyId: scopedCompanyId,
       userId: actorUserId,
-      description: `Vínculo #${linkId} eliminado del documento #${documentId}`,
+      payload: {
+        sourceDocumentId: link.sourceDocumentId,
+        targetDocumentId: link.targetDocumentId,
+        linkType: link.linkType,
+        matchSource: link.matchSource,
+      },
+      description: `Asociación #${linkId} quitada del documento #${documentId}`,
     });
 
     return {
@@ -689,45 +642,8 @@ export class DocumentLinksService {
     const doc = await this.loadDocumentOrThrow(documentId, scopedCompanyId);
     const { suggestions } = await this.getDocumentLinksAndSuggestions(doc.id, scopedCompanyId);
 
-    const exactCandidates = suggestions.filter((s) => s.isExactNumberMatch);
-    if (exactCandidates.length === 0) {
-      return { autoMatchedCount: 0, autoMatchedLinks: [] };
-    }
-
-    // Si hay ambigüedad (dos o más documentos comparten el mismo número normalizado), no auto-vincular
-    const getAmbiguityKey = (s: any) => {
-      const norm = normalizeVoucherCode(
-        s.relatedDocument?.documentNumber,
-        s.relatedDocument?.pointOfSale,
-      );
-      return `${s.linkType}::${norm || s.relatedDocument?.documentNumber || s.targetDocumentId}`;
-    };
-
-    const numberCountMap = new Map<string, number>();
-    for (const s of exactCandidates) {
-      const key = getAmbiguityKey(s);
-      numberCountMap.set(key, (numberCountMap.get(key) || 0) + 1);
-    }
-
     const created: DocumentLink[] = [];
-    for (const item of exactCandidates) {
-      const key = getAmbiguityKey(item);
-      if ((numberCountMap.get(key) || 0) > 1) continue;
-
-      const relDoc = item.relatedDocument;
-      if (doc.currency && relDoc?.currency && doc.currency !== relDoc.currency) continue;
-
-      if (
-        (item.linkType === DocumentLinkType.PAYMENT_IMPUTATION ||
-          item.linkType === DocumentLinkType.CREDIT_NOTE_ADJUSTMENT) &&
-        !item.swapDirection &&
-        item.candidateRemainingBalance !== null &&
-        item.suggestedAppliedAmount !== null &&
-        item.suggestedAppliedAmount > item.candidateRemainingBalance + BALANCE_TOLERANCE_AMOUNT
-      ) {
-        continue;
-      }
-
+    for (const item of selectUnambiguousExactSuggestions(suggestions, doc.currency)) {
       try {
         const res = await this.createLink(doc.id, scopedCompanyId, actorUserId || 0, {
           targetDocumentId: item.targetDocumentId,
@@ -743,10 +659,51 @@ export class DocumentLinksService {
       }
     }
 
+    created.push(...(await this.createFreightLinks(doc.id, scopedCompanyId, actorUserId)));
+
     return {
       autoMatchedCount: created.length,
       autoMatchedLinks: created,
     };
+  }
+
+  /**
+   * Factura de transporte: solo se vincula sola si el proveedor es transportista y cita un
+   * remito/factura único de la empresa (ver FreightLinkPlannerService). Si ya existe cualquier
+   * vínculo entre ambos comprobantes, se respeta y no se duplica.
+   */
+  private async createFreightLinks(
+    documentId: number,
+    companyId: number,
+    actorUserId?: number,
+  ): Promise<DocumentLink[]> {
+    if (!this.freightLinkPlanner) return [];
+    const plan = await this.freightLinkPlanner.planForDocument(documentId, companyId).catch(() => []);
+
+    const created: DocumentLink[] = [];
+    for (const match of plan) {
+      const pair = [match.freightInvoiceId, match.targetDocumentId];
+      const alreadyLinked = await this.documentLinkModel.findOne({
+        where: { companyId, sourceDocumentId: { [Op.in]: pair }, targetDocumentId: { [Op.in]: pair } },
+        attributes: ['id'],
+      });
+      if (alreadyLinked) continue;
+
+      try {
+        const res = await this.createLink(match.freightInvoiceId, companyId, actorUserId || 0, {
+          targetDocumentId: match.targetDocumentId,
+          linkType: DocumentLinkType.FREIGHT_TRANSPORT,
+          matchSource: DocumentLinkMatchSource.AUTO_EXACT,
+          swapDirection: false,
+          notes: `Factura de transporte que referencia el comprobante ${match.reference}`,
+        });
+        await res.link.update({ confidence: match.matchKind === 'exact' ? 100 : 90 });
+        created.push(res.link);
+      } catch {
+        // Conflictos no determinísticos: queda para asociación manual
+      }
+    }
+    return created;
   }
 
   async cleanupLinksForDeletedDocument(documentId: number, companyId: number) {

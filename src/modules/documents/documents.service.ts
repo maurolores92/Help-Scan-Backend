@@ -57,7 +57,9 @@ import {
 } from './helpers/document-search.helper';
 import { extractDiscountInputFromMetadata } from './helpers/document-fiscal-checks.helper';
 import { DocumentFiscalChecksService } from './services/document-fiscal-checks.service';
+import { ConciliationEvaluationService } from '../conciliation-templates/services/conciliation-evaluation.service';
 import { DocumentLinksService } from './services/document-links.service';
+import { DocumentVaultScopeService } from './services/document-vault-scope.service';
 import { DocumentProcessingQueueService } from './services/document-processing-queue.service';
 import { DocumentUploadQueueService } from './services/document-upload-queue.service';
 import { TenantInboxWatcherService } from './services/tenant-inbox-watcher.service';
@@ -82,6 +84,8 @@ export class DocumentsService {
     @Optional() private readonly documentFormsService?: DocumentFormsService,
     @Optional() private readonly documentLinksService?: DocumentLinksService,
     @Optional() private readonly supplierRegistry?: SupplierRegistryService,
+    @Optional() private readonly conciliationEvaluation?: ConciliationEvaluationService,
+    @Optional() private readonly vaultScope?: DocumentVaultScopeService,
   ) {}
 
   private assertValidCompanyScope(companyId?: number | null): number {
@@ -414,7 +418,11 @@ export class DocumentsService {
     );
   }
 
-  async getFacets(companyId: number, circuitScope?: 'purchases' | 'sales') {
+  async getFacets(
+    companyId: number,
+    circuitScope?: 'purchases' | 'sales',
+    excludeCompleteConciliations = false,
+  ) {
     const scopedCompanyId = this.assertValidCompanyScope(companyId);
     const scopeWhere = circuitScope
       ? {
@@ -424,13 +432,17 @@ export class DocumentsService {
           ],
         }
       : { companyId: scopedCompanyId };
+    const exclusion = excludeCompleteConciliations
+      ? await this.vaultScope?.buildCompleteConciliationExclusion(scopedCompanyId)
+      : null;
+    const vaultWhere = exclusion ? { [Op.and]: [scopeWhere, exclusion] } : scopeWhere;
 
     const [typeRows, statusRows, departmentRows, scopedDocsForCircuit] =
       await Promise.all([
         this.documentModel.findAll({
           attributes: ['documentType', [fn('COUNT', col('id')), 'count']],
           where: {
-            [Op.and]: [scopeWhere, { documentType: { [Op.ne]: null } }],
+            [Op.and]: [vaultWhere, { documentType: { [Op.ne]: null } }],
           },
           group: ['documentType'],
           order: [[fn('COUNT', col('id')), 'DESC']],
@@ -441,7 +453,7 @@ export class DocumentsService {
 
         this.documentModel.findAll({
           attributes: ['status', [fn('COUNT', col('id')), 'count']],
-          where: scopeWhere,
+          where: vaultWhere,
           group: ['status'],
           raw: true,
         }) as unknown as Promise<
@@ -451,7 +463,7 @@ export class DocumentsService {
         this.documentModel.findAll({
           attributes: ['department', [fn('COUNT', col('id')), 'count']],
           where: {
-            [Op.and]: [scopeWhere, { department: { [Op.ne]: null } }],
+            [Op.and]: [vaultWhere, { department: { [Op.ne]: null } }],
           },
           group: ['department'],
           order: [[fn('COUNT', col('id')), 'DESC']],
@@ -461,7 +473,7 @@ export class DocumentsService {
           Array<{ department: string; count: string | number }>
         >,
 
-        this.documentLinksService
+        this.conciliationEvaluation
           ? (this.documentModel.findAll({
               attributes: ['id'],
               where: scopeWhere,
@@ -470,24 +482,14 @@ export class DocumentsService {
           : Promise.resolve([]),
       ]);
 
-    const completeCircuitKeys = new Set<string>();
-    let circuitIncompleteCount = 0;
-    if (this.documentLinksService && scopedDocsForCircuit.length > 0) {
-      const circuits = await this.documentLinksService
-        .getCompanyPurchaseCircuits(scopedCompanyId)
-        .catch(() => null);
-      if (circuits) {
-        for (const row of scopedDocsForCircuit) {
-          const summary = circuits.get(Number(row.id));
-          if (summary?.status === 'COMPLETE' && summary.circuitKey) {
-            completeCircuitKeys.add(summary.circuitKey);
-          } else if (summary?.status === 'INCOMPLETE') {
-            circuitIncompleteCount++;
-          }
-        }
-      }
-    }
-    const circuitCompleteCount = completeCircuitKeys.size;
+    const circuitSummary = this.conciliationEvaluation
+      ? await this.conciliationEvaluation
+          .countStatuses(
+            scopedCompanyId,
+            new Set(scopedDocsForCircuit.map((row) => Number(row.id))),
+          )
+          .catch(() => ({ complete: 0, incomplete: 0 }))
+      : { complete: 0, incomplete: 0 };
 
     return {
       documentTypes: typeRows
@@ -499,10 +501,7 @@ export class DocumentsService {
       departments: departmentRows
         .filter((r) => Boolean(r.department))
         .map((r) => ({ value: r.department, count: Number(r.count) })),
-      circuitSummary: {
-        complete: circuitCompleteCount,
-        incomplete: circuitIncompleteCount,
-      },
+      circuitSummary,
     };
   }
 
@@ -835,12 +834,18 @@ export class DocumentsService {
     );
 
     await this.auditService.log({
-      action: AuditAction.UPDATE,
+      action: AuditAction.VALIDATE,
       entity: 'Document',
       entityId: doc.id,
       companyId: doc.companyId,
       userId,
-      description: `Documento #${doc.id} ('${doc.originalName}') validado y confirmado por usuario #${userId}`,
+      payload: {
+        documentId: doc.id,
+        originalName: doc.originalName,
+        documentType: refreshedDoc?.documentType ?? doc.documentType,
+        documentNumber: refreshedDoc?.documentNumber ?? doc.documentNumber,
+      },
+      description: `Documento #${doc.id} ('${doc.originalName}') validado y confirmado manualmente`,
     });
 
     await this.notificationsService
@@ -875,11 +880,12 @@ export class DocumentsService {
     });
 
     await this.auditService.log({
-      action: AuditAction.STATUS_CHANGE,
+      action: AuditAction.REJECT,
       entity: 'Document',
       entityId: doc.id,
       companyId: doc.companyId,
       userId,
+      payload: { documentId: doc.id, originalName: doc.originalName, reason: dto.reason },
       description: `Documento #${doc.id} ('${doc.originalName}') rechazado: ${dto.reason}`,
     });
 
@@ -956,16 +962,14 @@ export class DocumentsService {
         ? 'COMPLETE'
         : query.circuitStatus;
 
-    if (requestedCircuitStatus && this.documentLinksService) {
-      const circuits = await this.documentLinksService.getCompanyPurchaseCircuits(
-        scopedCompanyId,
+    if (requestedCircuitStatus && this.conciliationEvaluation) {
+      const matchingIds = Array.from(
+        await this.conciliationEvaluation.findDocumentIdsByStatus(
+          scopedCompanyId,
+          requestedCircuitStatus,
+          query.conciliationTemplateId,
+        ),
       );
-      const matchingIds: number[] = [];
-      for (const [docId, summary] of circuits.entries()) {
-        if (summary.status === requestedCircuitStatus) {
-          matchingIds.push(docId);
-        }
-      }
       if (matchingIds.length === 0) {
         return {
           data: [],
@@ -978,6 +982,10 @@ export class DocumentsService {
         };
       }
       where = { [Op.and]: [where, { id: { [Op.in]: matchingIds } }] };
+    } else if (query.excludeCompleteConciliations) {
+      const exclusion =
+        await this.vaultScope?.buildCompleteConciliationExclusion(scopedCompanyId);
+      if (exclusion) where = { [Op.and]: [where, exclusion] };
     }
 
     const { rows, count } = await this.documentModel.findAndCountAll({
@@ -1183,7 +1191,13 @@ export class DocumentsService {
       entityId: id,
       companyId: doc.companyId,
       userId: actorUserId,
-      description: `Se eliminó el documento PDF '${doc.originalName}'`,
+      payload: {
+        documentId: id,
+        originalName: doc.originalName,
+        documentType: doc.documentType,
+        status: doc.status,
+      },
+      description: `Se eliminó el documento #${id} '${doc.originalName}'`,
     });
 
     return {
@@ -1211,6 +1225,7 @@ export class DocumentsService {
 
     let deletedCount = 0;
     const deletedNames: string[] = [];
+    const deletedDocuments: Array<{ id: number; originalName: string }> = [];
 
     for (const doc of docs) {
       const fullPath = resolveSafeStorageFilePath(
@@ -1236,6 +1251,7 @@ export class DocumentsService {
 
       await doc.destroy();
       deletedCount++;
+      deletedDocuments.push({ id: doc.id, originalName: doc.originalName });
       if (deletedNames.length < 5) {
         deletedNames.push(doc.originalName);
       }
@@ -1248,6 +1264,7 @@ export class DocumentsService {
         entityId: ids[0],
         companyId: scopedCompanyId,
         userId: actorUserId,
+        payload: { deletedCount, documents: deletedDocuments },
         description: `Se eliminaron en lote ${deletedCount} documentos PDF: [${deletedNames.join(', ')}${deletedCount > 5 ? ` y ${deletedCount - 5} más` : ''}]`,
       });
     }

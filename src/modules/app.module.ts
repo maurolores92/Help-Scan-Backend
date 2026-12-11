@@ -18,6 +18,7 @@ import { NotificationsModule } from './notifications/notifications.module';
 import { UploadsModule } from './uploads/uploads.module';
 import { CompaniesModule } from './companies/companies.module';
 import { PlansModule } from './plans/plans.module';
+import { ConciliationTemplatesModule } from './conciliation-templates/conciliation-templates.module';
 import { DocumentsModule } from './documents/documents.module';
 import { FtpDevicesModule } from './ftp-devices/ftp-devices.module';
 import { ChannelsModule } from './channels/channels.module';
@@ -44,6 +45,7 @@ import { SecurityTrafficMiddleware } from './security/middleware/security-traffi
     CompaniesModule,
     UsersModule,
     ClientsModule,
+    ConciliationTemplatesModule,
     DocumentsModule,
     FtpDevicesModule,
     ChannelsModule,

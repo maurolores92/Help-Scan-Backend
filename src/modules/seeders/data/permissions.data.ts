@@ -145,6 +145,18 @@ export const permissionsData = [
     categoria: CategoriaPermiso.DOCUMENTS,
   },
   {
+    name: 'VIEW_CONCILIATION_TEMPLATES',
+    displayName: 'Ver Tipos de Conciliación',
+    description: 'Permite ver los tipos de conciliación configurados (ej. Compra, Logística) y sus requisitos',
+    categoria: CategoriaPermiso.DOCUMENTS,
+  },
+  {
+    name: 'MANAGE_CONCILIATION_TEMPLATES',
+    displayName: 'Gestionar Tipos de Conciliación',
+    description: 'Permite crear, editar y eliminar los tipos de conciliación y definir qué comprobantes la completan',
+    categoria: CategoriaPermiso.DOCUMENTS,
+  },
+  {
     name: 'VIEW_CHANNELS',
     displayName: 'Ver Canales de Ingesta',
     description: 'Permite visualizar el estado y configuración de canales de ingreso automático (Correo, WhatsApp, Telegram)',

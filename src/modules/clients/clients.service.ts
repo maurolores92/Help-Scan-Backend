@@ -1,4 +1,8 @@
 import {
+  computeClientVaultCounts,
+  isVisibleInClientVault,
+} from './helpers/client-vault-counts.helper';
+import {
   Injectable,
   BadRequestException,
   ConflictException,
@@ -26,20 +30,16 @@ import {
 } from '../documents/helpers/document-balance.helper';
 import { buildLinkedSummariesForDocument } from '../documents/helpers/document-matching.helper';
 import {
-  NOT_APPLICABLE_CIRCUIT,
-  PurchaseCircuitSummary,
-  computeCompleteConciliationGroups,
-  computePurchaseCircuits,
-} from '../documents/helpers/purchase-circuit.helper';
-import { buildConciliationGroupItems } from '../documents/helpers/conciliation-group.helper';
+  ConciliationEvaluationService,
+  resolveOverallConciliationStatus,
+} from '../conciliation-templates/services/conciliation-evaluation.service';
 import {
-  buildDocumentUploaderInclude,
   buildDocumentValidatorInclude,
 } from '../documents/helpers/document-user-includes.helper';
 import { computeClientAccountStatement } from './helpers/client-account-statement.helper';
 import { selectDocumentsToLink } from './helpers/counterparty-document-linking.helper';
 import { AuditService } from '../audit/audit.service';
-import { AuditAction } from '../audit/audit.model';
+import { AuditAction, AuditActorType } from '../audit/audit.model';
 import { NotificationsService } from '../notifications/notifications.service';
 import { CreateClientDto } from './dto/create-client.dto';
 import { UpdateClientDto } from './dto/update-client.dto';
@@ -117,6 +117,8 @@ export class ClientsService {
     @Optional()
     @InjectModel(DocumentLink)
     private readonly documentLinkModel?: typeof DocumentLink,
+    @Optional()
+    private readonly conciliationEvaluation?: ConciliationEvaluationService,
   ) {}
 
   private assertValidCompanyScope(companyId?: number | null): number {
@@ -151,7 +153,7 @@ export class ClientsService {
 
   async findAll(companyId: number, query: QueryClientDto) {
     const scopedCompanyId = this.assertValidCompanyScope(companyId);
-    const { search, isActive, role, page = 1, limit = 20 } = query;
+    const { search, isActive, isCarrier, role, page = 1, limit = 20 } = query;
     const offset = (page - 1) * limit;
     const likeOp = Op.iLike ? Op.iLike : Op.like;
 
@@ -160,6 +162,8 @@ export class ClientsService {
     if (isActive === 'false') where.isActive = false;
     if (role === 'customer') where.isCustomer = true;
     if (role === 'supplier') where.isSupplier = true;
+    if (isCarrier === 'true') where.isCarrier = true;
+    if (isCarrier === 'false') where.isCarrier = false;
     const counterpartyField = role === 'supplier' ? 'supplierId' : 'clientId';
 
     if (search && search.trim().length > 0) {
@@ -356,7 +360,6 @@ export class ClientsService {
       normalizedType: string;
     }> = [];
 
-    const byTypeMap: Record<string, number> = {};
     const byRole = { all: 0, issuer: 0, recipient: 0, linked: 0 };
     const byStatus = { pendingApproval: 0, validated: 0, error: 0 };
 
@@ -381,7 +384,6 @@ export class ClientsService {
         byRole.recipient++;
       if (resolvedRole === 'linked') byRole.linked++;
 
-      byTypeMap[normalizedType] = (byTypeMap[normalizedType] || 0) + 1;
 
       if (
         plain.status === DocumentStatus.PENDING_APPROVAL ||
@@ -454,8 +456,11 @@ export class ClientsService {
       }
     }
 
-    const purchaseCircuits: Map<number, PurchaseCircuitSummary> =
-      computePurchaseCircuits(allCompanyDocsPlain, companyLinksPlain);
+    const conciliationsByDocId = this.conciliationEvaluation
+      ? await this.conciliationEvaluation
+          .evaluateMemberships(scopedCompanyId)
+          .catch(() => null)
+      : null;
 
     const circuitSummary = { complete: 0, incomplete: 0 };
     const completeCircuitKeys = new Set<string>();
@@ -470,13 +475,12 @@ export class ClientsService {
           appliedAmount: l.appliedAmount,
           sourceTotalAmount: l.sourceDocument?.totalAmount,
         }));
-        const purchaseCircuit =
-          purchaseCircuits.get(doc.id) || NOT_APPLICABLE_CIRCUIT;
-        if (purchaseCircuit.status === 'COMPLETE' && purchaseCircuit.circuitKey) {
-          completeCircuitKeys.add(purchaseCircuit.circuitKey);
-        } else if (purchaseCircuit.status === 'INCOMPLETE') {
-          circuitSummary.incomplete++;
-        }
+        const conciliations = conciliationsByDocId?.get(doc.id) ?? [];
+        const conciliationStatus = resolveOverallConciliationStatus(conciliations);
+        conciliations
+          .filter((m) => m.status === 'COMPLETE')
+          .forEach((m) => completeCircuitKeys.add(`${m.templateId}:${m.circuitKey}`));
+        if (conciliationStatus === 'INCOMPLETE') circuitSummary.incomplete++;
 
         const balanceSummary = computeDocumentBalanceSummary({
           documentId: doc.id,
@@ -498,7 +502,8 @@ export class ClientsService {
           normalizedType,
           linkedCount: docLinks.length,
           linkedSummary: buildLinkedSummariesForDocument(doc.id, docLinks),
-          purchaseCircuit,
+          conciliations,
+          conciliationStatus,
           balanceSummary,
           imputationSummary,
         };
@@ -506,8 +511,9 @@ export class ClientsService {
     );
 
     circuitSummary.complete = completeCircuitKeys.size;
+    const vaultCounts = computeClientVaultCounts(enrichedRelated);
     if (completeCircuitKeys.size > 0) {
-      byTypeMap.circuito_completo = completeCircuitKeys.size;
+      vaultCounts.byType.circuito_completo = completeCircuitKeys.size;
     }
 
     const accountStatement = computeClientAccountStatement(enrichedRelated);
@@ -525,21 +531,23 @@ export class ClientsService {
         : null;
 
     const filtered = enrichedRelated.filter(
-      ({
-        doc,
-        clientRole,
-        normalizedType,
-        linkedCount,
-        purchaseCircuit,
-        balanceSummary,
-      }) => {
-        if (isCircuitCompleteTab && purchaseCircuit.status !== 'COMPLETE')
+      (entry) => {
+        const {
+          doc,
+          clientRole,
+          normalizedType,
+          linkedCount,
+          conciliationStatus,
+          balanceSummary,
+        } = entry;
+        if (isCircuitCompleteTab && conciliationStatus !== 'COMPLETE')
           return false;
+        if (!isVisibleInClientVault(entry, isCircuitCompleteTab)) return false;
         if (requestedType && normalizedType !== requestedType) return false;
         if (
           circuitStatus &&
           circuitStatus !== 'all' &&
-          purchaseCircuit.status !== circuitStatus
+          conciliationStatus !== circuitStatus
         ) {
           return false;
         }
@@ -611,7 +619,7 @@ export class ClientsService {
           normalizedType,
           linkedCount,
           linkedSummary,
-          purchaseCircuit,
+          conciliations,
           balanceSummary,
           imputationSummary,
         }) => ({
@@ -620,13 +628,13 @@ export class ClientsService {
           normalizedDocumentType: normalizedType,
           linkedCount,
           linkedSummary,
-          purchaseCircuit,
+          conciliations,
           balanceSummary,
           imputationSummary,
         }),
       );
 
-    const typeCounts = Object.entries(byTypeMap)
+    const typeCounts = Object.entries(vaultCounts.byType)
       .filter(([type]) => type !== 'circuito_completo')
       .map(([type, count]) => ({ documentType: type, count }))
       .sort((a, b) => b.count - a.count);
@@ -638,10 +646,10 @@ export class ClientsService {
           : client,
       data: paged,
       summary: {
-        total: byRole.all,
+        total: vaultCounts.total,
         byRole,
         byStatus,
-        byType: byTypeMap,
+        byType: vaultCounts.byType,
         typeCounts,
         circuitSummary,
         accountStatement,
@@ -649,178 +657,6 @@ export class ClientsService {
       meta: {
         totalItems,
         totalPages: Math.max(1, Math.ceil(totalItems / limit)),
-        currentPage: page,
-        itemsPerPage: limit,
-      },
-    };
-  }
-
-  /**
-   * Lista los legajos completos de Conciliación Completa (`1 fila = 1 circuito 3-vías`)
-   * pertenecientes al cliente o proveedor indicado, paginados por legajo.
-   */
-  async findClientConciliations(
-    id: number,
-    companyId: number,
-    query: QueryClientDocumentsDto,
-  ) {
-    const scopedCompanyId = this.assertValidCompanyScope(companyId);
-    const client = await this.findById(id, scopedCompanyId);
-    const page = Math.max(1, Number(query.page) || 1);
-    const limit = Math.min(100, Math.max(1, Number(query.limit) || 15));
-    const searchClean = cleanNullableString(query.search)?.toLowerCase() || '';
-
-    const allCompanyDocs = await this.documentModel.findAll({
-      where: { companyId: scopedCompanyId },
-      include: [
-        buildDocumentUploaderInclude(),
-        buildDocumentValidatorInclude(),
-      ],
-      order: [['createdAt', 'DESC']],
-    });
-
-    const allCompanyDocsPlain = allCompanyDocs.map((rawDoc) =>
-      typeof (rawDoc as any).toJSON === 'function'
-        ? (rawDoc as any).toJSON()
-        : rawDoc,
-    );
-
-    const matchedClientDocIds = new Set<number>();
-    const docsById = new Map<number, any>();
-    for (const plain of allCompanyDocsPlain) {
-      docsById.set(Number(plain.id), plain);
-      const evaluation = evaluateClientRoleInDocument(client, plain);
-      const linkedAsSupplier = Number(plain.supplierId) === Number(client.id);
-      if (evaluation.matches || linkedAsSupplier) {
-        matchedClientDocIds.add(Number(plain.id));
-      }
-    }
-
-    if (matchedClientDocIds.size === 0 || !this.documentLinkModel) {
-      return {
-        data: [],
-        meta: {
-          totalItems: 0,
-          totalPages: 0,
-          currentPage: page,
-          itemsPerPage: limit,
-        },
-      };
-    }
-
-    const links = await this.documentLinkModel.findAll({
-      where: { companyId: scopedCompanyId },
-      include: [
-        {
-          model: Document,
-          as: 'sourceDocument',
-          attributes: [
-            'id',
-            'documentType',
-            'documentLetter',
-            'fiscalDirection',
-            'documentNumber',
-            'documentDate',
-            'originalName',
-            'totalAmount',
-          ],
-        },
-        {
-          model: Document,
-          as: 'targetDocument',
-          attributes: [
-            'id',
-            'documentType',
-            'documentLetter',
-            'fiscalDirection',
-            'documentNumber',
-            'documentDate',
-            'originalName',
-            'totalAmount',
-          ],
-        },
-      ],
-    });
-
-    const companyLinksPlain = links.map((lnk) =>
-      typeof (lnk as any).toJSON === 'function' ? (lnk as any).toJSON() : lnk,
-    );
-
-    const allLinksByDocId = new Map<number, any[]>();
-    for (const plainLink of companyLinksPlain) {
-      const srcList = allLinksByDocId.get(plainLink.sourceDocumentId) || [];
-      srcList.push(plainLink);
-      allLinksByDocId.set(plainLink.sourceDocumentId, srcList);
-
-      if (plainLink.targetDocumentId !== plainLink.sourceDocumentId) {
-        const tgtList = allLinksByDocId.get(plainLink.targetDocumentId) || [];
-        tgtList.push(plainLink);
-        allLinksByDocId.set(plainLink.targetDocumentId, tgtList);
-      }
-    }
-
-    const purchaseCircuits = computePurchaseCircuits(
-      allCompanyDocsPlain,
-      companyLinksPlain,
-    );
-
-    const completeGroups = computeCompleteConciliationGroups(
-      allCompanyDocsPlain,
-      companyLinksPlain,
-    ).filter((g) => g.coreDocumentIds.some((docId) => matchedClientDocIds.has(docId)));
-
-    // Enriquecer los documentos que pertenecen a los grupos del cliente
-    const enrichedDocsById = new Map<number, any>();
-    for (const g of completeGroups) {
-      for (const docId of g.allDocumentIds) {
-        if (enrichedDocsById.has(docId)) continue;
-        const plain = docsById.get(docId);
-        if (!plain) continue;
-        const docLinks = allLinksByDocId.get(docId) || [];
-        enrichedDocsById.set(docId, {
-          ...plain,
-          normalizedDocumentType: normalizeDocumentTypeBucket(plain.documentType),
-          linkedCount: docLinks.length,
-          linkedSummary: buildLinkedSummariesForDocument(docId, docLinks),
-          purchaseCircuit: purchaseCircuits.get(docId) || NOT_APPLICABLE_CIRCUIT,
-        });
-      }
-    }
-
-    let items = buildConciliationGroupItems(completeGroups, enrichedDocsById);
-
-    if (searchClean) {
-      items = items.filter((item) => {
-        const haystack = [
-          item.issuerName,
-          item.issuerTaxId,
-          item.recipientName,
-          item.recipientTaxId,
-          ...item.documents.flatMap((d) => [
-            d.originalName,
-            d.documentNumber,
-            d.purchaseOrderNumber,
-            d.documentType,
-            d.issuerName,
-            d.recipientName,
-          ]),
-        ]
-          .filter(Boolean)
-          .join(' ')
-          .toLowerCase();
-        return haystack.includes(searchClean);
-      });
-    }
-
-    const totalItems = items.length;
-    const offset = (page - 1) * limit;
-    const paged = items.slice(offset, offset + limit);
-
-    return {
-      data: paged,
-      meta: {
-        totalItems,
-        totalPages: Math.ceil(totalItems / limit),
         currentPage: page,
         itemsPerPage: limit,
       },
@@ -875,6 +711,7 @@ export class ClientsService {
           notes: cleanNullableString(dto.notes),
           isCustomer: dto.isCustomer ?? true,
           isSupplier: dto.isSupplier ?? false,
+          isCarrier: dto.isCarrier ?? false,
           isActive: dto.isActive ?? true,
         } as any,
         { transaction },
@@ -957,6 +794,7 @@ export class ClientsService {
       updatePayload.erpCode = cleanNullableString(dto.erpCode);
     if (dto.isCustomer !== undefined) updatePayload.isCustomer = dto.isCustomer;
     if (dto.isSupplier !== undefined) updatePayload.isSupplier = dto.isSupplier;
+    if (dto.isCarrier !== undefined) updatePayload.isCarrier = dto.isCarrier;
     if (dto.contactName !== undefined)
       updatePayload.contactName = cleanNullableString(dto.contactName);
     if (dto.email !== undefined)
@@ -1523,6 +1361,7 @@ export class ClientsService {
     await this.auditService
       .log({
         action: AuditAction.CREATE,
+        actorType: AuditActorType.AI,
         entity: 'Client',
         entityId: created.id,
         companyId,
