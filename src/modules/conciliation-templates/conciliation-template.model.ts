@@ -62,15 +62,6 @@ export class ConciliationTemplate extends Model {
   })
   declare isActive: boolean;
 
-  /** Plantilla precargada de la compañía: se puede editar pero no eliminar. */
-  @Column({
-    type: DataType.BOOLEAN,
-    allowNull: false,
-    defaultValue: false,
-    field: 'is_default',
-  })
-  declare isDefault: boolean;
-
   @Column({
     type: DataType.INTEGER,
     allowNull: true,

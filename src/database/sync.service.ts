@@ -80,6 +80,7 @@ export class SyncService implements OnModuleInit {
     await this.ensureEmailSchemaColumns();
     await this.ensureAuditSchemaColumns();
     await this.ensureConciliationTemplateScope();
+    await this.removePreloadedConciliationTemplates();
     await this.ensureConciliationTemplateIndexes();
     await this.ensureUserChannelsMigration();
     await this.ensureIndexes();
@@ -330,8 +331,7 @@ export class SyncService implements OnModuleInit {
       );
       await this.sequelize.query(
         `UPDATE "conciliation_templates" SET "circuit_scope" = 'sales'
-         WHERE "is_default" = FALSE
-           AND "requirements" @> '[{"documentType": "factura", "fiscalDirection": "EMITTED"}]'::jsonb;`,
+         WHERE "requirements" @> '[{"documentType": "factura", "fiscalDirection": "EMITTED"}]'::jsonb;`,
       );
       this.logger.log(
         'Conciliaciones clasificadas por módulo (Compras / Ventas).',
@@ -343,10 +343,36 @@ export class SyncService implements OnModuleInit {
     }
   }
 
-  /** Una sola plantilla precargada ("Conciliación de Compra") por compañía. */
+  /**
+   * Ya no hay conciliaciones precargadas: cada compañía crea las suyas. La primera vez se borra la
+   * "Conciliación de Compra" automática que nadie editó; si alguien la editó, queda como una más.
+   */
+  private async removePreloadedConciliationTemplates() {
+    try {
+      const [rows] = await this.sequelize.query(
+        `SELECT 1 FROM information_schema.columns WHERE table_name = 'conciliation_templates' AND column_name = 'is_default';`,
+      );
+      if (rows.length === 0) return;
+
+      await this.sequelize.query(
+        `DELETE FROM "conciliation_templates" WHERE "is_default" = TRUE AND "updated_by_user_id" IS NULL;`,
+      );
+      await this.sequelize.query(
+        `DROP INDEX IF EXISTS "idx_conciliation_templates_one_default";`,
+      );
+      await this.sequelize.query(
+        `ALTER TABLE "conciliation_templates" DROP COLUMN "is_default";`,
+      );
+      this.logger.log('Conciliaciones precargadas eliminadas: cada compañía crea las suyas.');
+    } catch (error: any) {
+      this.logger.warn(
+        `No se pudieron quitar las conciliaciones precargadas: ${error.message}`,
+      );
+    }
+  }
+
   private async ensureConciliationTemplateIndexes() {
     const statements = [
-      `CREATE UNIQUE INDEX IF NOT EXISTS "idx_conciliation_templates_one_default" ON "conciliation_templates" ("company_id") WHERE "is_default" = TRUE;`,
       `CREATE INDEX IF NOT EXISTS "idx_conciliation_templates_company_id" ON "conciliation_templates" ("company_id");`,
     ];
     for (const sql of statements) {

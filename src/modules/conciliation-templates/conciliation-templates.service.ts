@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   ConflictException,
   Injectable,
   NotFoundException,
@@ -11,11 +10,7 @@ import { AuditAction } from '../audit/audit.model';
 import { NotificationsService } from '../notifications/notifications.service';
 import { requireTenantCompanyId } from '../../common/utils/tenant-scope.util';
 import { ConciliationTemplate } from './conciliation-template.model';
-import {
-  ConciliationRequirement,
-  DEFAULT_CONCILIATION_REQUIREMENTS,
-  DEFAULT_CONCILIATION_TEMPLATE_NAME,
-} from './conciliation-requirement.types';
+import { ConciliationRequirement } from './conciliation-requirement.types';
 import { ConciliationRequirementDto } from './dto/conciliation-requirement.dto';
 import { CreateConciliationTemplateDto } from './dto/create-conciliation-template.dto';
 import { UpdateConciliationTemplateDto } from './dto/update-conciliation-template.dto';
@@ -36,8 +31,8 @@ const normalizeRequirements = (
   }));
 
 /**
- * Plantillas de "Conciliación Completa" por compañía. Cada compañía tiene siempre una
- * plantilla precargada ("Conciliación de Compra") que se crea la primera vez que se consulta.
+ * Plantillas de "Conciliación Completa" por compañía. No hay plantillas precargadas:
+ * cada compañía crea las suyas.
  */
 @Injectable()
 export class ConciliationTemplatesService {
@@ -52,22 +47,16 @@ export class ConciliationTemplatesService {
     return this.findByCompany(requireTenantCompanyId(actorUser), onlyActive);
   }
 
-  async findByCompany(companyId: number, onlyActive = false) {
-    await this.ensureDefaultTemplate(companyId);
-
+  findByCompany(companyId: number, onlyActive = false) {
     return this.templateModel.findAll({
       where: { companyId, ...(onlyActive ? { isActive: true } : {}) },
-      order: [
-        ['isDefault', 'DESC'],
-        ['name', 'ASC'],
-      ],
+      order: [['name', 'ASC']],
     });
   }
 
-  /** Plantilla a evaluar en el listado de conciliaciones: la pedida o, si no se indica, la precargada. */
+  /** Plantilla a evaluar en el listado de conciliaciones; sin plantilla indicada no hay nada que evaluar. */
   async resolveForCompany(companyId: number, templateId?: number) {
-    const fallback = await this.ensureDefaultTemplate(companyId);
-    if (!templateId) return fallback;
+    if (!templateId) return null;
 
     const template = await this.templateModel.findOne({
       where: { id: templateId, companyId },
@@ -89,7 +78,6 @@ export class ConciliationTemplatesService {
       circuitScope: dto.circuitScope,
       requirements: normalizeRequirements(dto.requirements),
       isActive: dto.isActive ?? true,
-      isDefault: false,
       createdByUserId: actorUser?.id ?? null,
       updatedByUserId: actorUser?.id ?? null,
     } as never);
@@ -138,14 +126,7 @@ export class ConciliationTemplatesService {
     if (dto.requirements !== undefined)
       patch.requirements = normalizeRequirements(dto.requirements);
     if (dto.circuitScope !== undefined) patch.circuitScope = dto.circuitScope;
-    if (dto.isActive !== undefined) {
-      if (template.isDefault && dto.isActive === false) {
-        throw new BadRequestException(
-          'La conciliación precargada no se puede desactivar',
-        );
-      }
-      patch.isActive = dto.isActive;
-    }
+    if (dto.isActive !== undefined) patch.isActive = dto.isActive;
 
     const previous = template.toJSON();
     await template.update(patch);
@@ -166,12 +147,6 @@ export class ConciliationTemplatesService {
   async remove(id: number, actorUser: any) {
     const companyId = requireTenantCompanyId(actorUser);
     const template = await this.findOwnedOrFail(id, companyId);
-    if (template.isDefault) {
-      throw new BadRequestException(
-        'La conciliación precargada no se puede eliminar',
-      );
-    }
-
     const snapshot = template.toJSON();
     await template.destroy();
 
@@ -200,23 +175,6 @@ export class ConciliationTemplatesService {
       success: true,
       message: `Conciliación '${snapshot.name}' eliminada correctamente`,
     };
-  }
-
-  /** Crea la plantilla precargada de la compañía si todavía no existe (idempotente ante concurrencia). */
-  private async ensureDefaultTemplate(companyId: number) {
-    const [template] = await this.templateModel.findOrCreate({
-      where: { companyId, isDefault: true },
-      defaults: {
-        companyId,
-        isDefault: true,
-        isActive: true,
-        name: DEFAULT_CONCILIATION_TEMPLATE_NAME,
-        circuitScope: 'purchases',
-        description: 'Orden de Compra + Remito + Factura vinculados entre sí',
-        requirements: DEFAULT_CONCILIATION_REQUIREMENTS,
-      } as never,
-    });
-    return template;
   }
 
   private async findOwnedOrFail(id: number, companyId: number) {

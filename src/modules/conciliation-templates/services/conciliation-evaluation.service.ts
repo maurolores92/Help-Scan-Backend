@@ -28,7 +28,7 @@ export class ConciliationEvaluationService {
     private readonly graphLoader: ConciliationGraphLoaderService,
   ) {}
 
-  /** Legajos de una plantilla (la pedida o, si no se indica, la precargada) en el estado pedido. */
+  /** Legajos de la plantilla pedida en el estado pedido (sin plantilla, el resultado está vacío). */
   async evaluate(
     companyId: number,
     templateId?: number,
@@ -38,6 +38,14 @@ export class ConciliationEvaluationService {
       this.templatesService.resolveForCompany(companyId, templateId),
       this.graphLoader.load(companyId),
     ]);
+    if (!template) {
+      return {
+        templateId: null,
+        groups: [],
+        documentDateById: new Map(),
+        pendingApprovalKeys: new Set(),
+      };
+    }
     const groups = computeTemplateConciliationGroups(
       template.requirements,
       graph.docs,
@@ -104,7 +112,6 @@ export class ConciliationEvaluationService {
       return {
         templateId: template.id,
         name: template.name,
-        isDefault: template.isDefault,
         circuitScope: template.circuitScope,
         completeCount: completeGroups.length - pendingApprovalCount,
         pendingApprovalCount,
@@ -141,7 +148,6 @@ export class ConciliationEvaluationService {
         list.push({
           templateId: template.id,
           templateName: template.name,
-          isDefault: template.isDefault,
           circuitKey: membership.circuitKey,
           status: membership.status,
           missing: membership.missing.map((req) => req.label),

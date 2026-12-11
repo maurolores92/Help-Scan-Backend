@@ -7,7 +7,8 @@ import {
 export type ConciliationMembershipStatus = 'COMPLETE' | 'INCOMPLETE';
 
 export interface ConciliationEvaluationResult {
-  templateId: number;
+  /** `null` si no se indicó una conciliación (no se evalúa nada). */
+  templateId: number | null;
   groups: TemplateConciliationGroup[];
   /** Fecha del comprobante por id, para ordenar legajos sin fecha de vínculo. */
   documentDateById: Map<number, string | null>;
@@ -18,7 +19,6 @@ export interface ConciliationEvaluationResult {
 export interface ConciliationTemplateSummary {
   templateId: number;
   name: string;
-  isDefault: boolean;
   circuitScope: 'purchases' | 'sales';
   /** Legajos completos y aprobados (los de Compras no requieren aprobación). */
   completeCount: number;
@@ -39,7 +39,6 @@ export interface ConciliationSummaryOptions {
 export interface DocumentConciliationMembership {
   templateId: number;
   templateName: string;
-  isDefault: boolean;
   circuitKey: string;
   status: ConciliationMembershipStatus;
   missing: string[];

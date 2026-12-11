@@ -2,7 +2,6 @@ import {
   ConciliationCounterparty,
   ConciliationDirection,
   ConciliationRequirement,
-  DEFAULT_CONCILIATION_REQUIREMENTS,
 } from '../../conciliation-templates/conciliation-requirement.types';
 import {
   computeTemplateConciliationGroups,
@@ -46,6 +45,13 @@ const link = (sourceDocumentId: number, targetDocumentId: number) => ({
 });
 
 const carriers = new Set([CARRIER_ID]);
+
+/** Circuito 3-vías clásico: Orden de Compra + Remito + Factura, sin exigir dirección ni contraparte. */
+const THREE_WAY_REQUIREMENTS: ConciliationRequirement[] = [
+  requirement('r1', 'orden_compra'),
+  requirement('r2', 'remito'),
+  requirement('r3', 'factura'),
+];
 
 describe('computeTemplateConciliationGroups', () => {
   const purchaseInvoice = { id: 1, documentType: 'Factura A', fiscalDirection: 'RECEIVED', supplierId: SUPPLIER_ID };
@@ -100,11 +106,11 @@ describe('computeTemplateConciliationGroups', () => {
     expect(groups[0].extraDocumentIds).toEqual([4]);
   });
 
-  it('la plantilla precargada reproduce el circuito OC + Remito + Factura y suma recibos como extras', () => {
+  it('una plantilla OC + Remito + Factura reproduce el circuito 3-vías y suma recibos como extras', () => {
     const order = { id: 4, documentType: 'orden_compra', fiscalDirection: 'EMITTED' };
     const receipt = { id: 5, documentType: 'Recibo', fiscalDirection: 'RECEIVED' };
     const groups = computeTemplateConciliationGroups(
-      DEFAULT_CONCILIATION_REQUIREMENTS,
+      THREE_WAY_REQUIREMENTS,
       [order, deliveryNote, purchaseInvoice, receipt],
       [link(4, 2), link(2, 1), { ...link(5, 1), createdAt: '2026-12-05T10:00:00.000Z' }],
       new Set(),

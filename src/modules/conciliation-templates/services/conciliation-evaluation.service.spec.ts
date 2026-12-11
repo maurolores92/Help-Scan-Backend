@@ -16,7 +16,6 @@ const requirement = (key: string, documentType: any) => ({
 const buildTemplate = (id: number, circuitScope: 'purchases' | 'sales') => ({
   id,
   name: circuitScope === 'sales' ? 'Venta' : 'Compra',
-  isDefault: circuitScope === 'purchases',
   circuitScope,
   requirements: [
     requirement('remito', 'remito'),
@@ -69,6 +68,19 @@ describe('ConciliationEvaluationService', () => {
       }),
     };
     service = new ConciliationEvaluationService(templatesService, graphLoader);
+  });
+
+  it('no debe evaluar nada si no se indica una conciliación (no hay una por defecto)', async () => {
+    // Arrange
+    templatesService.resolveForCompany.mockResolvedValue(null);
+
+    // Act
+    const result = await service.evaluate(companyId);
+
+    // Assert
+    expect(result.templateId).toBeNull();
+    expect(result.groups).toEqual([]);
+    expect(result.pendingApprovalKeys.size).toBe(0);
   });
 
   it('debe dejar "Por Aprobar" los legajos de ventas con documentos sin validar', async () => {

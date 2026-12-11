@@ -40,39 +40,6 @@ export interface ConciliationRequirement {
   minCount: number;
 }
 
-export const DEFAULT_CONCILIATION_TEMPLATE_NAME = 'Conciliación de Compra';
-
-/**
- * Plantilla precargada en cada compañía: reproduce la conciliación 3-vías histórica
- * (Orden de Compra + Remito + Factura, sin exigir dirección fiscal).
- */
-export const DEFAULT_CONCILIATION_REQUIREMENTS: ConciliationRequirement[] = [
-  {
-    key: 'r1',
-    label: 'Orden de Compra',
-    documentType: 'orden_compra',
-    fiscalDirection: ConciliationDirection.ANY,
-    counterparty: ConciliationCounterparty.ANY,
-    minCount: 1,
-  },
-  {
-    key: 'r2',
-    label: 'Remito',
-    documentType: 'remito',
-    fiscalDirection: ConciliationDirection.ANY,
-    counterparty: ConciliationCounterparty.ANY,
-    minCount: 1,
-  },
-  {
-    key: 'r3',
-    label: 'Factura',
-    documentType: 'factura',
-    fiscalDirection: ConciliationDirection.ANY,
-    counterparty: ConciliationCounterparty.ANY,
-    minCount: 1,
-  },
-];
-
 /** Módulo de la conciliación: Compras (se ve en Proveedores) o Ventas (en Clientes, requiere aprobación). */
 export const CONCILIATION_CIRCUIT_SCOPES = ['purchases', 'sales'] as const;
 

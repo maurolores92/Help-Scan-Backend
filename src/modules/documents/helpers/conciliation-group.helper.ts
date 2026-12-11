@@ -63,7 +63,7 @@ export interface ConciliationGroupItem {
   documents: any[];
 }
 
-/** Columnas del circuito clásico (detalle de cliente), equivalentes a la plantilla precargada. */
+/** Columnas del circuito clásico OC + Remito + Factura (detalle de cliente). */
 const buildLegacyRequirementLegs = (legs: ConciliationGroupItem['legs']): ConciliationRequirementLeg[] => [
   { key: 'r1', label: 'Orden de Compra', documents: legs.orders },
   { key: 'r2', label: 'Remito', documents: legs.deliveries },

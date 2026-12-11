@@ -23,7 +23,7 @@ export class QueryDocumentDto {
   @IsIn(['COMPLETE', 'INCOMPLETE'])
   circuitStatus?: 'COMPLETE' | 'INCOMPLETE';
 
-  /** Tipo de conciliación a listar en la vista de legajos (por defecto, la precargada de la compañía). */
+  /** Tipo de conciliación a listar en la vista de legajos (sin él, el listado está vacío). */
   @IsOptional()
   @Type(() => Number)
   @IsInt()
