@@ -5,7 +5,8 @@ services:
       dockerfile: Dockerfile
     container_name: hc_scan_api
     restart: unless-stopped
-    ports:
+    # Solo visible dentro de la red de Docker: Traefik (Coolify) lo alcanza por la red interna.
+    expose:
       - "5002"
     environment:
       - NODE_ENV=production
